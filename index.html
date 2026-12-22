@@ -1610,6 +1610,21 @@
         state.galleryFiles.forEach(function (item) { try { URL.revokeObjectURL(item.url); } catch (_) {} });
         restoreStageToPage();
       }, { once: true });
+      // Load the consolidated local Sanskrit TTS bundle and connect it to the existing Index controls.
+      window.AIAppTtsReady = import("./assets/js/tts/sanskrit-tts-engine.js")
+        .then(function (module) {
+          return module.mountIndexTts({ document: document, window: window });
+        })
+        .then(function (api) {
+          window.AIAppTts = api;
+          return api;
+        })
+        .catch(function (error) {
+          setStatus($("tts-status"), "Sanskrit TTS Engine लोड नहीं हुआ: " +
+            (error && error.message ? error.message : "अज्ञात त्रुटि"), "error");
+          return null;
+        });
+
       window.AIApp = Object.freeze({
         version: "0.1.0",
         navigate: switchView,
