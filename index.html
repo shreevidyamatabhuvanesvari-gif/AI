@@ -382,6 +382,66 @@
       .shortcut-card small { grid-column:2; }
     }
 
+
+    /* Exact portrait canvas. Outside the 9:16 frame, fullscreen backdrop stays black. */
+    #media-preview.stage:fullscreen,
+    #media-preview.stage:-webkit-full-screen {
+      position:fixed !important;
+      top:50% !important; left:50% !important; right:auto !important; bottom:auto !important;
+      transform:translate(-50%,-50%) !important;
+      display:block !important;
+      width:min(100vw,56.25vh) !important;
+      height:min(100vh,177.7777778vw) !important;
+      width:min(100vw,56.25dvh) !important;
+      height:min(100dvh,177.7777778vw) !important;
+      min-width:0 !important; min-height:0 !important;
+      max-width:none !important; max-height:none !important;
+      aspect-ratio:9/16 !important;
+      margin:0 !important; padding:0 !important; overflow:hidden !important;
+      border:0 !important; border-radius:0 !important;
+      background:#000 !important; box-shadow:none !important;
+    }
+    #media-preview.stage:fullscreen::backdrop,
+    #media-preview.stage:-webkit-full-screen::backdrop { background:#000 !important; }
+    #media-preview.stage:fullscreen::after,
+    #media-preview.stage:-webkit-full-screen::after,
+    #media-preview.stage:fullscreen .preview-empty,
+    #media-preview.stage:-webkit-full-screen .preview-empty,
+    #media-preview.stage:fullscreen #fullscreen-play,
+    #media-preview.stage:-webkit-full-screen #fullscreen-play,
+    #media-preview.stage:fullscreen #stage-controls,
+    #media-preview.stage:-webkit-full-screen #stage-controls { display:none !important; }
+    #media-preview.stage:fullscreen .stage-media-layer,
+    #media-preview.stage:-webkit-full-screen .stage-media-layer {
+      position:absolute; inset:0; width:100%; height:100%;
+    }
+    #media-preview.stage:fullscreen .stage-media-layer img,
+    #media-preview.stage:fullscreen .stage-media-layer video,
+    #media-preview.stage:-webkit-full-screen .stage-media-layer img,
+    #media-preview.stage:-webkit-full-screen .stage-media-layer video {
+      width:100%; height:100%; object-fit:cover; border:0; outline:0; background:#000;
+    }
+    #media-preview.stage:fullscreen .display-overlay,
+    #media-preview.stage:-webkit-full-screen .display-overlay {
+      top:50%; right:6%; left:6%; width:auto; min-height:0; padding:15px 17px;
+      transform:translateY(-50%); border:0; border-radius:14px;
+      background:rgba(5,4,12,.68); box-shadow:none;
+      -webkit-backdrop-filter:none; backdrop-filter:none;
+    }
+    #media-preview.stage:fullscreen .display-counter,
+    #media-preview.stage:-webkit-full-screen .display-counter { display:none !important; }
+    #media-preview.stage:fullscreen .display-line,
+    #media-preview.stage:-webkit-full-screen .display-line {
+      color:#fff; font-size:clamp(1.15rem,4.4vw,1.8rem); line-height:1.7; font-weight:850;
+      -webkit-text-fill-color:#fff; background:none; text-shadow:0 2px 10px rgba(0,0,0,.85);
+    }
+    #media-preview.stage:fullscreen #fullscreen-play,
+    #media-preview.stage:-webkit-full-screen #fullscreen-play,
+    #media-preview.stage:fullscreen #stage-controls,
+    #media-preview.stage:-webkit-full-screen #stage-controls {
+      display:none !important; visibility:hidden !important; pointer-events:none !important;
+    }
+
   </style>
 </head>
 <body>
@@ -460,11 +520,6 @@
                 </div>
               </div>
               <button id="fullscreen-play" class="fullscreen-play" type="button">⛶ फुल स्क्रीन + मंत्र पढ़ें</button>
-              <div id="stage-controls" class="stage-controls" hidden aria-label="फुल स्क्रीन वाचन नियंत्रण">
-                <button id="stage-pause" type="button" aria-label="वाचन रोकें">Ⅱ रोकें</button>
-                <button id="stage-resume" type="button" aria-label="वाचन फिर शुरू करें">▶ जारी रखें</button>
-                <button id="stage-stop" type="button" aria-label="वाचन समाप्त करें">■ समाप्त</button>
-              </div>
             </div>
           </div>
 
@@ -1008,9 +1063,6 @@
         $("pause-button").disabled = !state.speaking || state.speechPaused;
         $("resume-button").disabled = !state.speaking || !state.speechPaused;
         $("stop-button").disabled = !state.speaking;
-        if ($("stage-pause")) $("stage-pause").disabled = $("pause-button").disabled;
-        if ($("stage-resume")) $("stage-resume").disabled = $("resume-button").disabled;
-        if ($("stage-stop")) $("stage-stop").disabled = $("stop-button").disabled;
       }
       function displayStageLine(text, current, total) {
         const overlay = $("display-overlay");
@@ -1199,11 +1251,16 @@
       function restoreIndexPlayback(message, exitFullscreen) {
         const stage = $("media-preview");
         const composer = $("index-tts-composer");
-        const controls = $("stage-controls");
+        const video = stage.querySelector(".stage-media-layer video");
         state.fullscreenPlayback = false;
         stage.classList.remove("fullscreen-tts-speaking");
         composer.classList.remove("composer-hidden");
-        controls.hidden = true;
+        if (video) {
+          video.controls = true;
+          video.muted = state.videoMutedBeforeFullscreen === true;
+          video.loop = false;
+        }
+        state.videoMutedBeforeFullscreen = null;
         if (message) setStatus($("tts-status"), message, "warn");
         if (exitFullscreen && document.fullscreenElement === stage && document.exitFullscreen) {
           try { const result = document.exitFullscreen(); if (result && typeof result.catch === "function") result.catch(function () {}); } catch (_) {}
@@ -1225,13 +1282,21 @@
         if (typeof stage.requestFullscreen === "function") {
           try { request = stage.requestFullscreen(); } catch (_) {}
         } else if (typeof stage.webkitRequestFullscreen === "function") {
-          try { stage.webkitRequestFullscreen(); } catch (_) {}
+          try { request = stage.webkitRequestFullscreen(); } catch (_) {}
         }
         state.fullscreenPlayback = Boolean(request);
         if (state.fullscreenPlayback) {
           stage.classList.add("fullscreen-tts-speaking");
           $("index-tts-composer").classList.add("composer-hidden");
-          $("stage-controls").hidden = false;
+          const video = stage.querySelector(".stage-media-layer video");
+          if (video) {
+            state.videoMutedBeforeFullscreen = video.muted;
+            video.controls = false;
+            video.muted = true;
+            video.loop = true;
+            const playPromise = video.play();
+            if (playPromise && typeof playPromise.catch === "function") playPromise.catch(function () {});
+          }
         } else {
           setStatus($("tts-status"), "इस Browser में Fullscreen API उपलब्ध नहीं; वाचन 9:16 पूर्वावलोकन में चलेगा।", "warn");
         }
@@ -1242,9 +1307,6 @@
           });
         }
       });
-      $("stage-pause").addEventListener("click", function () { $("pause-button").click(); });
-      $("stage-resume").addEventListener("click", function () { $("resume-button").click(); });
-      $("stage-stop").addEventListener("click", function () { $("stop-button").click(); });
       $("tts-text").addEventListener("input", function () {
         if (state.speaking) return;
         const lines = $("tts-text").value.split(/\r?\n/).map(function (line) { return line.trim(); }).filter(Boolean);
@@ -1280,7 +1342,9 @@
         check("unsafe-code-rejected", function () { try { calculate("alert(1)"); return false; } catch (_) { return true; } });
         check("large-results-bounded", function () { try { calculate("9999999999999999 * 9999999999999999"); return false; } catch (_) { return true; } });
         check("index-line-display-present", function () { return Boolean($("display-overlay") && $("display-line") && $("display-counter")); });
-        check("fullscreen-controls-present", function () { return Boolean($("fullscreen-play") && $("stage-pause") && $("stage-resume") && $("stage-stop")); });
+        check("fullscreen-clean-canvas", function () { return Boolean($("fullscreen-play") && $("display-line") && $("display-overlay") && !$("stage-controls")); });
+        check("fullscreen-portrait-ratio", function () { return /#media-preview\.stage:fullscreen[\s\S]*?aspect-ratio:9\/16/.test(document.querySelector("style").textContent); });
+        check("video-controls-can-be-hidden", function () { return Boolean($("stage-media-layer")); });
         check("multi-media-gallery-present", function () { return Boolean($("media-gallery") && $("media-input").multiple); });
         check("chat-and-brain-sections-present", function () { return Boolean($("view-chat") && $("view-brain")); });
         const failed = checks.filter(function (item) { return !item.passed; });
