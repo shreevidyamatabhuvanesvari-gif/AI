@@ -1336,6 +1336,89 @@
       });
       $("clear-media").addEventListener("click", clearMedia);
 
+      function applyFullscreenCanvasGeometry() {
+        const stage = $("media-preview");
+        if (!stage || !stage.classList.contains("fullscreen-active")) return null;
+        const viewport = window.visualViewport;
+        const viewportWidth = Math.max(1, Math.floor(Math.min(
+          window.innerWidth || 0,
+          document.documentElement.clientWidth || window.innerWidth || 1
+        )));
+        const viewportHeight = Math.max(1, Math.floor(Math.min(
+          window.innerHeight || 0,
+          document.documentElement.clientHeight || window.innerHeight || 1
+        )));
+        const visualWidth = viewport && viewport.width > 0 ? Math.floor(viewport.width) : viewportWidth;
+        const visualHeight = viewport && viewport.height > 0 ? Math.floor(viewport.height) : viewportHeight;
+        const availableWidth = Math.max(1, Math.min(viewportWidth, visualWidth));
+        const availableHeight = Math.max(1, Math.min(viewportHeight, visualHeight));
+        const canvasWidth = Math.min(availableWidth, availableHeight * 9 / 16);
+        const canvasHeight = canvasWidth * 16 / 9;
+        const px = function (value) { return Math.round(value * 100) / 100 + "px"; };
+
+        const important = function (name, value) { stage.style.setProperty(name, value, "important"); };
+        important("position", "fixed");
+        important("z-index", "2147483647");
+        important("top", "50%");
+        important("left", "50%");
+        important("right", "auto");
+        important("bottom", "auto");
+        important("width", px(canvasWidth));
+        important("height", px(canvasHeight));
+        important("min-width", "0");
+        important("min-height", "0");
+        important("max-width", "none");
+        important("max-height", "none");
+        important("margin", "0");
+        important("padding", "0");
+        important("transform", "translate(-50%, -50%)");
+        important("aspect-ratio", "9 / 16");
+        important("overflow", "hidden");
+        important("border", "0");
+        important("border-radius", "0");
+        important("background", "#000");
+        important("box-shadow", "none");
+
+        const layer = $("stage-media-layer");
+        if (layer) {
+          layer.style.setProperty("position", "absolute", "important");
+          layer.style.setProperty("inset", "0", "important");
+          layer.style.setProperty("width", "100%", "important");
+          layer.style.setProperty("height", "100%", "important");
+        }
+        const media = stage.querySelector(".stage-media-layer img, .stage-media-layer video");
+        if (media) {
+          media.style.setProperty("position", "absolute", "important");
+          media.style.setProperty("inset", "0", "important");
+          media.style.setProperty("width", "100%", "important");
+          media.style.setProperty("height", "100%", "important");
+          media.style.setProperty("max-width", "none", "important");
+          media.style.setProperty("max-height", "none", "important");
+          media.style.setProperty("object-fit", "cover", "important");
+          media.style.setProperty("object-position", "center center", "important");
+        }
+        return Object.freeze({
+          viewportWidth: availableWidth,
+          viewportHeight: availableHeight,
+          width: canvasWidth,
+          height: canvasHeight,
+          ratio: "9:16"
+        });
+      }
+      function clearFullscreenCanvasGeometry() {
+        const stage = $("media-preview");
+        [
+          "position","z-index","top","left","right","bottom","width","height",
+          "min-width","min-height","max-width","max-height","margin","padding",
+          "transform","aspect-ratio","overflow","border","border-radius","background","box-shadow"
+        ].forEach(function (name) { stage.style.removeProperty(name); });
+        const layer = $("stage-media-layer");
+        if (layer) ["position","inset","width","height"].forEach(function (name) { layer.style.removeProperty(name); });
+        const media = stage.querySelector(".stage-media-layer img, .stage-media-layer video");
+        if (media) [
+          "position","inset","width","height","max-width","max-height","object-fit","object-position"
+        ].forEach(function (name) { media.style.removeProperty(name); });
+      }
       function restoreStageToPage() {
         const stage = $("media-preview");
         const placeholder = state.stagePlaceholder;
@@ -1347,6 +1430,7 @@
         stage.classList.remove("fullscreen-active");
         document.documentElement.classList.remove("fullscreen-playback-active");
         document.body.classList.remove("fullscreen-playback-active");
+        clearFullscreenCanvasGeometry();
       }
       function restoreIndexPlayback(message, exitFullscreen) {
         const stage = $("media-preview");
@@ -1407,6 +1491,8 @@
           video.loop = true;
         }
 
+        // Size the 9:16 output from the measured Android viewport before and after native fullscreen.
+        applyFullscreenCanvasGeometry();
         let request = null;
         try {
           if (typeof stage.requestFullscreen === "function") {
@@ -1417,9 +1503,12 @@
         } catch (_) {
           request = null;
         }
-        if (request && typeof request.catch === "function") {
-          request.catch(function () {
-            // The CSS portrait fullscreen fallback stays active if native fullscreen is denied.
+        if (request && typeof request.then === "function") {
+          request.then(function () {
+            window.requestAnimationFrame(applyFullscreenCanvasGeometry);
+            window.setTimeout(applyFullscreenCanvasGeometry, 100);
+          }).catch(function () {
+            // Keep the exact CSS-pixel 9:16 fallback active if native fullscreen is denied.
           });
         }
         if (video) {
@@ -1444,16 +1533,35 @@
           restoreIndexPlayback(message || "फुल स्क्रीन बंद हुआ।", false);
         }
       }
+      function leaveFullscreenPlayback(message) {
+        const wasSpeaking = state.speaking;
+        if (wasSpeaking && $("stop-button")) $("stop-button").click();
+        if (state.fullscreenPlayback || $("media-preview").classList.contains("fullscreen-active")) {
+          restoreIndexPlayback(message || "फुल स्क्रीन बंद हुआ।", false);
+        }
+      }
+      function refreshFullscreenCanvas() {
+        if (!state.fullscreenPlayback) return;
+        window.requestAnimationFrame(applyFullscreenCanvasGeometry);
+      }
       document.addEventListener("fullscreenchange", function () {
-        if (state.fullscreenPlayback && document.fullscreenElement !== $("media-preview")) {
+        if (state.fullscreenPlayback && document.fullscreenElement === $("media-preview")) {
+          refreshFullscreenCanvas();
+        } else if (state.fullscreenPlayback && document.fullscreenElement !== $("media-preview")) {
           leaveFullscreenPlayback("फुल स्क्रीन बंद हुआ; वाचन रोक दिया गया।");
         }
       });
       document.addEventListener("webkitfullscreenchange", function () {
-        if (state.fullscreenPlayback && document.webkitFullscreenElement !== $("media-preview")) {
-          leaveFullscreenPlayback("फुल स्क्रीन बंद हुआ; वाचन रोक दिया गया।");
+        if (state.fullscreenPlayback) {
+          if (document.webkitFullscreenElement === $("media-preview")) refreshFullscreenCanvas();
+          else leaveFullscreenPlayback("फुल स्क्रीन बंद हुआ; वाचन रोक दिया गया।");
         }
       });
+      window.addEventListener("resize", refreshFullscreenCanvas);
+      window.addEventListener("orientationchange", function () {
+        window.setTimeout(refreshFullscreenCanvas, 100);
+      });
+      if (window.visualViewport) window.visualViewport.addEventListener("resize", refreshFullscreenCanvas);
       document.addEventListener("keydown", function (event) {
         if (event.key === "Escape" && state.fullscreenPlayback && !document.fullscreenElement) {
           leaveFullscreenPlayback("फुल स्क्रीन बंद हुआ।");
@@ -1483,6 +1591,7 @@
         check("video-controls-can-be-hidden", function () { return Boolean($("stage-media-layer")); });
         check("fullscreen-portrait-ratio", function () { return /#media-preview\.stage\.fullscreen-active[\s\S]*?aspect-ratio:9\/16/.test(document.querySelector("style").textContent); });
         check("fullscreen-stage-portal", function () { return typeof restoreStageToPage === "function"; });
+        check("fullscreen-pixel-sizing", function () { return typeof applyFullscreenCanvasGeometry === "function"; });
         check("fullscreen-hides-page-ui", function () { return document.querySelector("style").textContent.includes("body.fullscreen-playback-active > :not(#media-preview)"); });
         check("multi-media-gallery-present", function () { return Boolean($("media-gallery") && $("media-input").multiple); });
         check("chat-and-brain-sections-present", function () { return Boolean($("view-chat") && $("view-brain")); });
