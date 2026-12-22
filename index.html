@@ -1029,7 +1029,7 @@
           state.speaking = false;
           updateSpeechButtons();
           setStatus($("tts-status"), "पूरा पाठ पढ़ लिया गया।", "");
-          window.dispatchEvent(new CustomEvent("ai-index-tts-finished", { detail: { message: "पूरा पाठ पढ़ लिया गया।" } }));
+          document.dispatchEvent(new CustomEvent("ai-index-tts-finished", { detail: { message: "पूरा पाठ पढ़ लिया गया।" } }));
           return;
         }
         const currentLine = state.speechLines[state.speechIndex];
@@ -1048,7 +1048,7 @@
           updateSpeechButtons();
           const message = "वाचन विफल: " + (event.error || "Speech Synthesis Error");
           setStatus($("tts-status"), message, "error");
-          window.dispatchEvent(new CustomEvent("ai-index-tts-finished", { detail: { message: message } }));
+          document.dispatchEvent(new CustomEvent("ai-index-tts-finished", { detail: { message: message } }));
         };
         setStatus($("tts-status"), "पंक्ति " + (state.speechIndex + 1) + " / " + state.speechLines.length + " पढ़ी जा रही है।", "");
         window.speechSynthesis.speak(utterance);
@@ -1085,7 +1085,7 @@
         state.speechIndex = 0;
         updateSpeechButtons();
         setStatus($("tts-status"), "वाचन समाप्त किया गया।", "warn");
-        window.dispatchEvent(new CustomEvent("ai-index-tts-finished", { detail: { message: "वाचन समाप्त किया गया।" } }));
+        document.dispatchEvent(new CustomEvent("ai-index-tts-finished", { detail: { message: "वाचन समाप्त किया गया।" } }));
       });
 
       // Local multi-file media gallery. Object URLs are created and revoked within this page.
