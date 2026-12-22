@@ -442,6 +442,94 @@
       display:none !important; visibility:hidden !important; pointer-events:none !important;
     }
 
+
+    /* Reliable portrait playback: detach the 9:16 stage from the page grid. */
+    html.fullscreen-playback-active,
+    body.fullscreen-playback-active {
+      width:100% !important; height:100% !important; min-height:100% !important;
+      margin:0 !important; padding:0 !important; overflow:hidden !important;
+      background:#000 !important;
+    }
+    body.fullscreen-playback-active::before,
+    body.fullscreen-playback-active::after { display:none !important; }
+    body.fullscreen-playback-active > :not(#media-preview) {
+      display:none !important; visibility:hidden !important; pointer-events:none !important;
+    }
+    body.fullscreen-playback-active > #media-preview {
+      display:block !important; visibility:visible !important; pointer-events:auto !important;
+    }
+    #media-preview.stage.fullscreen-active,
+    #media-preview.stage:fullscreen,
+    #media-preview.stage:-webkit-full-screen {
+      position:fixed !important; z-index:2147483647 !important;
+      top:50% !important; left:50% !important; right:auto !important; bottom:auto !important;
+      display:block !important;
+      width:min(100vw,56.25vh) !important;
+      height:min(100vh,177.7777778vw) !important;
+      min-width:0 !important; min-height:0 !important;
+      max-width:none !important; max-height:none !important;
+      margin:0 !important; padding:0 !important;
+      transform:translate(-50%,-50%) !important;
+      aspect-ratio:9/16 !important; overflow:hidden !important;
+      border:0 !important; border-radius:0 !important;
+      background:#000 !important; box-shadow:none !important;
+    }
+    @supports (height:100dvh) {
+      #media-preview.stage.fullscreen-active,
+      #media-preview.stage:fullscreen,
+      #media-preview.stage:-webkit-full-screen {
+        width:min(100vw,56.25dvh) !important;
+        height:min(100dvh,177.7777778vw) !important;
+      }
+    }
+    #media-preview.stage.fullscreen-active::after,
+    #media-preview.stage:fullscreen::after,
+    #media-preview.stage:-webkit-full-screen::after,
+    #media-preview.stage.fullscreen-active .preview-empty,
+    #media-preview.stage:fullscreen .preview-empty,
+    #media-preview.stage:-webkit-full-screen .preview-empty,
+    #media-preview.stage.fullscreen-active #fullscreen-play,
+    #media-preview.stage:fullscreen #fullscreen-play,
+    #media-preview.stage:-webkit-full-screen #fullscreen-play { display:none !important; }
+    #media-preview.stage.fullscreen-active .stage-media-layer,
+    #media-preview.stage:fullscreen .stage-media-layer,
+    #media-preview.stage:-webkit-full-screen .stage-media-layer {
+      position:absolute !important; inset:0 !important; width:100% !important; height:100% !important;
+    }
+    #media-preview.stage.fullscreen-active .stage-media-layer img,
+    #media-preview.stage.fullscreen-active .stage-media-layer video,
+    #media-preview.stage:fullscreen .stage-media-layer img,
+    #media-preview.stage:fullscreen .stage-media-layer video,
+    #media-preview.stage:-webkit-full-screen .stage-media-layer img,
+    #media-preview.stage:-webkit-full-screen .stage-media-layer video {
+      position:absolute !important; inset:0 !important;
+      display:block !important; width:100% !important; height:100% !important;
+      object-fit:cover !important; border:0 !important; outline:0 !important; background:#000 !important;
+    }
+    #media-preview.stage.fullscreen-active .display-overlay,
+    #media-preview.stage:fullscreen .display-overlay,
+    #media-preview.stage:-webkit-full-screen .display-overlay {
+      top:50% !important; right:6% !important; left:6% !important; width:auto !important;
+      min-height:0 !important; padding:15px 17px !important;
+      transform:translateY(-50%) !important; border:0 !important; border-radius:14px !important;
+      background:rgba(5,4,12,.66) !important; box-shadow:none !important;
+      -webkit-backdrop-filter:none !important; backdrop-filter:none !important;
+    }
+    #media-preview.stage.fullscreen-active .display-counter,
+    #media-preview.stage:fullscreen .display-counter,
+    #media-preview.stage:-webkit-full-screen .display-counter { display:none !important; }
+    #media-preview.stage.fullscreen-active .display-line,
+    #media-preview.stage:fullscreen .display-line,
+    #media-preview.stage:-webkit-full-screen .display-line {
+      color:#fff !important; font-size:clamp(1.15rem,4.4vw,1.8rem) !important;
+      line-height:1.7 !important; font-weight:850 !important;
+      -webkit-text-fill-color:#fff !important; background:none !important;
+      text-shadow:0 2px 10px rgba(0,0,0,.85) !important;
+    }
+    #media-preview.stage.fullscreen-active #fullscreen-play,
+    #media-preview.stage:fullscreen #fullscreen-play,
+    #media-preview.stage:-webkit-full-screen #fullscreen-play { display:none !important; visibility:hidden !important; }
+
   </style>
 </head>
 <body>
@@ -1248,23 +1336,42 @@
       });
       $("clear-media").addEventListener("click", clearMedia);
 
+      function restoreStageToPage() {
+        const stage = $("media-preview");
+        const placeholder = state.stagePlaceholder;
+        if (placeholder && placeholder.parentNode) {
+          placeholder.parentNode.insertBefore(stage, placeholder);
+          placeholder.remove();
+        }
+        state.stagePlaceholder = null;
+        stage.classList.remove("fullscreen-active");
+        document.documentElement.classList.remove("fullscreen-playback-active");
+        document.body.classList.remove("fullscreen-playback-active");
+      }
       function restoreIndexPlayback(message, exitFullscreen) {
         const stage = $("media-preview");
         const composer = $("index-tts-composer");
         const video = stage.querySelector(".stage-media-layer video");
+        const shouldExitFullscreen = exitFullscreen && document.fullscreenElement === stage;
         state.fullscreenPlayback = false;
         stage.classList.remove("fullscreen-tts-speaking");
         composer.classList.remove("composer-hidden");
         if (video) {
           video.controls = true;
+          video.setAttribute("controls", "");
+          video.removeAttribute("disablepictureinpicture");
           video.muted = state.videoMutedBeforeFullscreen === true;
           video.loop = false;
         }
         state.videoMutedBeforeFullscreen = null;
-        if (message) setStatus($("tts-status"), message, "warn");
-        if (exitFullscreen && document.fullscreenElement === stage && document.exitFullscreen) {
-          try { const result = document.exitFullscreen(); if (result && typeof result.catch === "function") result.catch(function () {}); } catch (_) {}
+        if (shouldExitFullscreen && document.exitFullscreen) {
+          try {
+            const result = document.exitFullscreen();
+            if (result && typeof result.catch === "function") result.catch(function () {});
+          } catch (_) {}
         }
+        restoreStageToPage();
+        if (message) setStatus($("tts-status"), message, "warn");
       }
       $("fullscreen-play").addEventListener("click", function () {
         const text = $("tts-text").value.trim();
@@ -1277,35 +1384,49 @@
           setStatus($("tts-status"), "कोई सत्यापित स्थानीय आवाज़ उपलब्ध नहीं है। Android की Text-to-Speech Settings में Voice जाँचें।", "warn");
           return;
         }
+
         const stage = $("media-preview");
+        if (!state.stagePlaceholder) {
+          state.stagePlaceholder = document.createComment("AI_INDEX_STAGE_POSITION");
+          stage.parentNode.insertBefore(state.stagePlaceholder, stage);
+        }
+        document.body.appendChild(stage);
+        document.documentElement.classList.add("fullscreen-playback-active");
+        document.body.classList.add("fullscreen-playback-active");
+        stage.classList.add("fullscreen-active", "fullscreen-tts-speaking");
+        $("index-tts-composer").classList.add("composer-hidden");
+        state.fullscreenPlayback = true;
+
+        const video = stage.querySelector(".stage-media-layer video");
+        if (video) {
+          state.videoMutedBeforeFullscreen = video.muted;
+          video.controls = false;
+          video.removeAttribute("controls");
+          video.setAttribute("disablepictureinpicture", "");
+          video.muted = true;
+          video.loop = true;
+        }
+
         let request = null;
-        if (typeof stage.requestFullscreen === "function") {
-          try { request = stage.requestFullscreen(); } catch (_) {}
-        } else if (typeof stage.webkitRequestFullscreen === "function") {
-          try { request = stage.webkitRequestFullscreen(); } catch (_) {}
-        }
-        state.fullscreenPlayback = Boolean(request);
-        if (state.fullscreenPlayback) {
-          stage.classList.add("fullscreen-tts-speaking");
-          $("index-tts-composer").classList.add("composer-hidden");
-          const video = stage.querySelector(".stage-media-layer video");
-          if (video) {
-            state.videoMutedBeforeFullscreen = video.muted;
-            video.controls = false;
-            video.muted = true;
-            video.loop = true;
-            const playPromise = video.play();
-            if (playPromise && typeof playPromise.catch === "function") playPromise.catch(function () {});
+        try {
+          if (typeof stage.requestFullscreen === "function") {
+            request = stage.requestFullscreen({ navigationUI: "hide" });
+          } else if (typeof stage.webkitRequestFullscreen === "function") {
+            request = stage.webkitRequestFullscreen();
           }
-        } else {
-          setStatus($("tts-status"), "इस Browser में Fullscreen API उपलब्ध नहीं; वाचन 9:16 पूर्वावलोकन में चलेगा।", "warn");
+        } catch (_) {
+          request = null;
         }
-        $("speak-button").click();
         if (request && typeof request.catch === "function") {
           request.catch(function () {
-            restoreIndexPlayback("Fullscreen अनुमति नहीं मिली; वाचन सामान्य पूर्वावलोकन में जारी है।", false);
+            // The CSS portrait fullscreen fallback stays active if native fullscreen is denied.
           });
         }
+        if (video) {
+          const playPromise = video.play();
+          if (playPromise && typeof playPromise.catch === "function") playPromise.catch(function () {});
+        }
+        $("speak-button").click();
       });
       $("tts-text").addEventListener("input", function () {
         if (state.speaking) return;
@@ -1316,11 +1437,26 @@
         const message = event.detail && event.detail.message ? event.detail.message : "वाचन पूरा हुआ।";
         restoreIndexPlayback(message, true);
       });
+      function leaveFullscreenPlayback(message) {
+        const wasSpeaking = state.speaking;
+        if (wasSpeaking && $("stop-button")) $("stop-button").click();
+        if (state.fullscreenPlayback || $("media-preview").classList.contains("fullscreen-active")) {
+          restoreIndexPlayback(message || "फुल स्क्रीन बंद हुआ।", false);
+        }
+      }
       document.addEventListener("fullscreenchange", function () {
         if (state.fullscreenPlayback && document.fullscreenElement !== $("media-preview")) {
-          state.fullscreenPlayback = false;
-          if (state.speaking && $("stop-button")) $("stop-button").click();
-          restoreIndexPlayback("फुल स्क्रीन बंद हुआ; वाचन रोक दिया गया।", false);
+          leaveFullscreenPlayback("फुल स्क्रीन बंद हुआ; वाचन रोक दिया गया।");
+        }
+      });
+      document.addEventListener("webkitfullscreenchange", function () {
+        if (state.fullscreenPlayback && document.webkitFullscreenElement !== $("media-preview")) {
+          leaveFullscreenPlayback("फुल स्क्रीन बंद हुआ; वाचन रोक दिया गया।");
+        }
+      });
+      document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape" && state.fullscreenPlayback && !document.fullscreenElement) {
+          leaveFullscreenPlayback("फुल स्क्रीन बंद हुआ।");
         }
       });
       renderMediaGallery();
@@ -1345,6 +1481,9 @@
         check("fullscreen-clean-canvas", function () { return Boolean($("fullscreen-play") && $("display-line") && $("display-overlay") && !$("stage-controls")); });
         check("fullscreen-portrait-ratio", function () { return /#media-preview\.stage:fullscreen[\s\S]*?aspect-ratio:9\/16/.test(document.querySelector("style").textContent); });
         check("video-controls-can-be-hidden", function () { return Boolean($("stage-media-layer")); });
+        check("fullscreen-portrait-ratio", function () { return /#media-preview\.stage\.fullscreen-active[\s\S]*?aspect-ratio:9\/16/.test(document.querySelector("style").textContent); });
+        check("fullscreen-stage-portal", function () { return typeof restoreStageToPage === "function"; });
+        check("fullscreen-hides-page-ui", function () { return document.querySelector("style").textContent.includes("body.fullscreen-playback-active > :not(#media-preview)"); });
         check("multi-media-gallery-present", function () { return Boolean($("media-gallery") && $("media-input").multiple); });
         check("chat-and-brain-sections-present", function () { return Boolean($("view-chat") && $("view-brain")); });
         const failed = checks.filter(function (item) { return !item.passed; });
@@ -1360,6 +1499,7 @@
       window.addEventListener("pagehide", function () {
         if (window.speechSynthesis) window.speechSynthesis.cancel();
         state.galleryFiles.forEach(function (item) { try { URL.revokeObjectURL(item.url); } catch (_) {} });
+        restoreStageToPage();
       }, { once: true });
       window.AIApp = Object.freeze({
         version: "0.1.0",
