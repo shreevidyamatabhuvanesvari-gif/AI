@@ -5253,7 +5253,7 @@ function createTtsEngine(options = {}) {
   });
 }
 
-return Object.freeze({TTS_ENGINE_VERSION,SWR_TTS_ENGINE_IMPROVEMENT_ID,TtsEngineError,TTS_LANGUAGE_OPTIONS,selectPreferredNativeVoiceIndex,selfTest,runIntegrationSelfTest,createTtsEngine});
+return Object.freeze({TTS_ENGINE_VERSION,SWR_TTS_ENGINE_IMPROVEMENT_ID,TtsEngineError,TTS_LANGUAGE_OPTIONS,selectPreferredNativeVoiceIndex,readNativeVoicePreference,writeNativeVoicePreference,selfTest,runIntegrationSelfTest,createTtsEngine});
 })();
 
 /* ===== PUBLIC CONSOLIDATED SELF-TEST ===== */
@@ -5406,7 +5406,7 @@ export async function mountIndexTts(options = {}) {
       ui.voice.appendChild(option);
     });
     if (state.voices.length) {
-      const savedPreference = readNativeVoicePreference(win);
+      const savedPreference = TtsEngine.readNativeVoicePreference(win);
       let chosen = TtsEngine.selectPreferredNativeVoiceIndex(state.voices, previousVoice);
       if (chosen < 0 && savedPreference) {
         chosen = TtsEngine.selectPreferredNativeVoiceIndex(state.voices, savedPreference);
@@ -5599,7 +5599,7 @@ export async function mountIndexTts(options = {}) {
     state.voicePreferenceSaved = false;
     if (state.selectedVoice) {
       try { engine.setLanguage(languageForVoice(state.selectedVoice)); } catch (_) {}
-      state.voicePreferenceSaved = writeNativeVoicePreference(win, state.selectedVoice);
+      state.voicePreferenceSaved = TtsEngine.writeNativeVoicePreference(win, state.selectedVoice);
       status("Voice चयनित: " + String(state.selectedVoice.name || "स्थानीय Voice") +
         "। " + (state.voicePreferenceSaved
           ? "यह पसंद इसी डिवाइस पर सुरक्षित कर दी गई है।"
