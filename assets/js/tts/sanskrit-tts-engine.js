@@ -3437,8 +3437,7 @@ function validateEngineCompilerOutput(compiled, originalText) {
   return Object.freeze({ valid: errors.length === 0, errors: Object.freeze(errors) });
 }
 
-function detectNativePlatform(host, suppliedPlatform) {
-  if (typeof suppliedPlatform === "string" && suppliedPlatform.trim()) return suppliedPlatform.trim();
+function detectNativePlatform(host) {
   let userAgent = "";
   try { userAgent = String(host && host.navigator && host.navigator.userAgent || ""); } catch (_) {}
   const isAndroid = /Android/i.test(userAgent);
@@ -3948,6 +3947,9 @@ function selfTest() {
   add("android-webview-not-mislabeled-as-chrome", detectNativePlatform({
     navigator: { userAgent: "Mozilla/5.0 (Linux; Android 13; wv) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36" }
   }) === "");
+  add("caller-supplied-platform-cannot-override-runtime-detection", detectNativePlatform({
+    navigator: { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0 Safari/537.36" }
+  }) !== "Android Chrome");
   let compilerTest = null;
   let g2pTest = null;
   try { compilerTest = runSanskritCompilerSelfTest(); } catch (_) {}
@@ -4605,7 +4607,7 @@ function createTtsEngine(options = {}) {
     const nativeVoiceProfile = Object.freeze({
       ...configuredVoiceProfile,
       engine: configuredVoiceProfile.engine || NATIVE_TTS_ENGINE_NAME,
-      platform: detectNativePlatform(host, configuredVoiceProfile.platform)
+      platform: detectNativePlatform(host)
     });
     const preparedSpeech = prepareSpeech(text, {
       ...pronunciationOptions,
