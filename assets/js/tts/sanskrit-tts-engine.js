@@ -3179,7 +3179,6 @@ function buildNativeSanskritSpeechPlan(sourceText, options = {}) {
           (match[0].startsWith("दृषद्विचित्रतल्पयोर्भुजङ्गमौक्तिकस्रज") ||
            match[0].startsWith("भुजङ्गमौक्तिकस्रज")) ? "shiva-tandava-compound" :
           match[0] === "भुजङ्ग" ? "bhujanga-ja-boundary" : "srajor-visarga-sandhi"
-          match[0] === "भुजङ्ग" ? "bhujanga-ja-boundary" : "srajor-visarga-sandhi"
       });
     }
     NATIVE_SANSKRIT_SPEECH_PATTERN.lastIndex = 0;
