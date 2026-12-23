@@ -3970,26 +3970,178 @@ function selfTest() {
 }
 
 async function runIntegrationSelfTest() {
-  const suites = [
-    runVedicPronunciationSelfTest(),
-    runSanskritG2PSelfTest(),
-    runSanskritCompilerSelfTest(),
-    selfTest()
-  ];
-  const failed = suites.filter(item => !item || item.status !== "PASSED" || Number(item.failed || 0) !== 0);
+  const checks = [];
+  const add = (id, passed, details = "") => checks.push(Object.freeze({
+    id, passed: Boolean(passed), details: String(details || "")
+  }));
+  const capturedSpeech = [];
+  const localVoice = Object.freeze({
+    name: "AI App Integration Local Hindi Voice",
+    voiceURI: "local://ai-app/integration/hi-IN",
+    lang: "hi-IN", localService: true, default: true
+  });
+  const remoteVoice = Object.freeze({
+    name: "AI App Integration Remote Hindi Voice",
+    voiceURI: "remote://ai-app/integration/hi-IN",
+    lang: "hi-IN", localService: false, default: false
+  });
+  const timers = new Map();
+  let timerSequence = 0;
+  const scheduleTimer = callback => {
+    const id = ++timerSequence;
+    timers.set(id, callback);
+    Promise.resolve().then(() => {
+      const task = timers.get(id);
+      if (!task) return;
+      timers.delete(id);
+      task();
+    });
+    return id;
+  };
+  const clearTimer = id => { timers.delete(id); };
+  const voiceListeners = new Set();
+  let activeUtterance = null;
+  let holdNextUtterance = false;
+  let capturedBoundary = null;
+  let capturedPronunciationMetadata = null;
+  class IntegrationUtterance {
+    constructor(text) {
+      this.text = text;
+      this.rate = 1;
+      this.pitch = 1;
+      this.volume = 1;
+      this.voice = null;
+      this.lang = "hi-IN";
+    }
+  }
+  const synthesis = {
+    getVoices() { return [localVoice, remoteVoice]; },
+    addEventListener(type, callback) {
+      if (type === "voiceschanged") voiceListeners.add(callback);
+    },
+    removeEventListener(type, callback) {
+      if (type === "voiceschanged") voiceListeners.delete(callback);
+    },
+    speak(utterance) {
+      capturedSpeech.push(utterance.text);
+      activeUtterance = utterance;
+      const hold = holdNextUtterance;
+      holdNextUtterance = false;
+      Promise.resolve().then(() => {
+        if (activeUtterance !== utterance) return;
+        if (typeof utterance.onstart === "function") utterance.onstart({ charIndex: 0 });
+        if (typeof utterance.onboundary === "function") {
+          utterance.onboundary({ charIndex: 0, charLength: 2, name: "word", elapsedTime: 0 });
+        }
+        if (!hold && typeof utterance.onend === "function") {
+          utterance.onend({ elapsedTime: 1 });
+          if (activeUtterance === utterance) activeUtterance = null;
+        }
+      });
+    },
+    pause() {
+      if (activeUtterance && typeof activeUtterance.onpause === "function") {
+        activeUtterance.onpause({ elapsedTime: 0 });
+      }
+    },
+    resume() {
+      if (activeUtterance && typeof activeUtterance.onresume === "function") {
+        activeUtterance.onresume({ elapsedTime: 1 });
+      }
+    },
+    cancel() {
+      const current = activeUtterance;
+      activeUtterance = null;
+      if (current && typeof current.onerror === "function") current.onerror({ error: "canceled" });
+    }
+  };
+  const host = {
+    navigator: { userAgent: "AI-App-Integration-Test", onLine: false },
+    isSecureContext: true,
+    speechSynthesis: synthesis,
+    SpeechSynthesisUtterance: IntegrationUtterance,
+    setTimeout: scheduleTimer,
+    clearTimeout: clearTimer,
+    setInterval: scheduleTimer,
+    clearInterval: clearTimer,
+    console: { error() {}, warn() {} }
+  };
+  let engine = null;
+  let failure = null;
+  try {
+    engine = createTtsEngine({
+      target: host,
+      defaultBackend: "native",
+      defaultLanguage: "hi",
+      nativeVoiceDiscoveryTimeoutMs: 20,
+      nativeResumeConfirmationTimeoutMs: 100
+    });
+    engine.on("boundary", detail => { capturedBoundary = detail || null; });
+    engine.on("pronunciationmetadata", detail => { capturedPronunciationMetadata = detail || null; });
+    const initialized = await engine.initialize({ backendId: "native" });
+    add("native-backend-initializes", Boolean(initialized && initialized.ready === true));
+    const voices = await engine.getVoices({ backendId: "native", language: "hi" });
+    add("only-local-supported-language-voices-exposed",
+      voices.length === 1 && voices[0].localService === true && voices[0].voiceURI === localVoice.voiceURI);
+    const mantra = "ॐ नमः शिवाय";
+    const preparation = engine.prepareSpeech(mantra, { voice: localVoice });
+    add("sanskrit-g2p-analysis-is-attached",
+      Boolean(preparation.g2pAnalysis &&
+        preparation.g2pAnalysis.phonemicTransliteration === "oṃ namaḥ śivāya"));
+    add("display-source-is-preserved-for-native-speech",
+      preparation.originalText === mantra && preparation.speechText === mantra &&
+      preparation.compilerValidation && preparation.compilerValidation.valid === true);
+    const outcome = await engine.speak(mantra, { voice: localVoice, language: "hi" });
+    add("native-backend-receives-compiled-source-text",
+      Boolean(outcome && outcome.status === "ended" && capturedSpeech[0] === mantra));
+    add("g2p-metadata-and-word-boundary-events-flow",
+      Boolean(capturedPronunciationMetadata &&
+        capturedPronunciationMetadata.mode === "analysis-only" &&
+        capturedPronunciationMetadata.g2p &&
+        capturedPronunciationMetadata.g2p.phonemicTransliteration === "oṃ namaḥ śivāya" &&
+        capturedBoundary && capturedBoundary.backendId === "native" && capturedBoundary.charLength === 2));
+
+    holdNextUtterance = true;
+    const pendingSpeech = engine.speak("परीक्षण पाठ", { voice: localVoice, language: "hi" });
+    await new Promise(resolve => host.setTimeout(resolve, 0));
+    const pauseResult = await engine.pause();
+    add("native-pause-changes-engine-state", Boolean(pauseResult && engine.getStatus().paused));
+    const resumeResult = await engine.resume();
+    add("native-resume-is-confirmed-by-backend", Boolean(resumeResult && engine.getStatus().speaking));
+    const cancelResult = await engine.cancel();
+    const cancelledOutcome = await pendingSpeech;
+    add("cancel-settles-pending-speech", Boolean(cancelResult && cancelledOutcome &&
+      cancelledOutcome.status === "cancelled" && engine.getStatus().playback === "idle"));
+    const status = engine.getStatus();
+    add("engine-reports-local-spoken-not-singing-mode",
+      status.localOnly === true && status.singingSupported === false &&
+      status.melodyGenerated === false && status.outputMode === "native-spoken-speech");
+  } catch (error) {
+    failure = asError(error, "TTS_INTEGRATION_SELF_TEST_FAILED");
+    add("integration-runtime-completed", false, failure.message);
+  } finally {
+    if (engine) {
+      try { await engine.dispose(); }
+      catch (error) {
+        failure = failure || asError(error, "TTS_INTEGRATION_CLEANUP_FAILED");
+        add("engine-disposal-completes", false, error && error.message);
+      }
+    }
+    add("engine-disposal-completes", Boolean(engine && !failure));
+  }
+  const failed = checks.filter(item => !item.passed);
   return Object.freeze({
-    module: "sanskrit-tts-unified-integration",
+    module: "tts-engine-native-backend-integration",
+    engineVersion: TTS_ENGINE_VERSION,
+    improvementId: SWR_TTS_ENGINE_IMPROVEMENT_ID,
     status: failed.length ? "FAILED" : "PASSED",
-    totalSuites: suites.length,
-    passedSuites: suites.length - failed.length,
-    failedSuites: failed.length,
-    suites: Object.freeze(suites.map(item => Object.freeze({
-      module: item && item.module || "tts-engine",
-      status: item && item.status || "FAILED",
-      total: Number(item && item.total) || 0,
-      passed: Number(item && item.passed) || 0,
-      failed: Number(item && item.failed) || 0
-    })))
+    total: checks.length,
+    passed: checks.length - failed.length,
+    failed: failed.length,
+    checks: Object.freeze(checks),
+    error: failure ? Object.freeze({ code: failure.code, message: failure.message }) : null,
+    capturedSpeechText: Object.freeze(capturedSpeech.slice()),
+    remoteVoiceExcluded: !capturedSpeech.includes(remoteVoice.voiceURI)
   });
 }
 
