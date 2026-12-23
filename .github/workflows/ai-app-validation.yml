@@ -266,6 +266,16 @@ jobs:
           assert.equal(elements.get("voice-select").children.length, 1);
           assert.equal(elements.get("voice-select").children[0].textContent, "CI Local Hindi · hi-IN");
 
+          // The Index adapter now requires an explicit user voice choice. Simulate
+          // selecting the sole local test voice before starting playback.
+          const voiceSelect = elements.get("voice-select");
+          voiceSelect.value = "0";
+          for (const handler of (voiceSelect.listeners.get("change") || [])) {
+            handler({ stopImmediatePropagation() {} });
+          }
+          assert.equal(adapter.getStatus().selectedVoiceURI, localHindiVoice.voiceURI,
+            "The explicitly selected local voice must be retained before playback.");
+
           await adapter.start();
           for (let attempt = 0; attempt < 20 && spoken.length === 0; attempt += 1) {
             await new Promise(resolve => setTimeout(resolve, 5));
