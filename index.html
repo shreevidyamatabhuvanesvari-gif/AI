@@ -1610,6 +1610,13 @@
         state.galleryFiles.forEach(function (item) { try { URL.revokeObjectURL(item.url); } catch (_) {} });
         restoreStageToPage();
       }, { once: true });
+      // Keep the existing fullscreen controller synchronized with the consolidated TTS engine.
+      document.addEventListener("ai-index-tts-statechange", function (event) {
+        const detail = event && event.detail ? event.detail : {};
+        state.speaking = detail.speaking === true;
+        state.speechPaused = detail.paused === true;
+        updateSpeechButtons();
+      });
       // Load the consolidated local Sanskrit TTS bundle and connect it to the existing Index controls.
       window.AIAppTtsReady = import("./assets/js/tts/sanskrit-tts-engine.js")
         .then(function (module) {
