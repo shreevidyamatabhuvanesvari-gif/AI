@@ -1653,7 +1653,7 @@ const NATIVE_TTS_ENGINE = "Web Speech API SpeechSynthesis";
 const MAX_TEXT_LENGTH = 100000;
 const DEVANAGARI_TOKEN = /^[\u0900-\u097F\uA8E0-\uA8FF\u{11B00}-\u{11B0A}\u{1CD0}-\u{1CFA}]+$/u;
 const WORD_PATTERN_SOURCE = "[\\u0900-\\u097F\\uA8E0-\\uA8FF\\u{11B00}-\\u{11B0A}\\u{1CD0}-\\u{1CFA}]+";
-const CONFIDENCE_STATES = new Set(["verified", "fallback", "ambiguous"]);
+const CONFIDENCE_STATES = new Set(["verified", "fallback", "ambiguous", "orthographic-boundary-only"]);
 
 /*
  * These exact-token aliases are a temporary Native Hindi TTS compatibility layer.
@@ -1729,6 +1729,25 @@ const NATIVE_HI_TTS_COMPATIBILITY_RULES = Object.freeze([
   Object.freeze({ id: "rudrashtaka-avagraha-natoham-anusvara-variant", term: "नतोऽहं", nativeSpeechText: "नतोहम्" })
 ]);
 
+
+
+const SANSKRIT_TTS_RECITATION_CHUNKING_RULES = Object.freeze([
+  ...NATIVE_HI_TTS_COMPATIBILITY_RULES
+    .filter(rule =>
+      rule.id.startsWith("shiv-tandava-compound-") &&
+      rule.term.replace(/\s+/gu, "") === rule.nativeSpeechText.replace(/\s+/gu, "")
+    )
+    .map(rule => Object.freeze({
+      id: rule.id, term: rule.term, nativeSpeechText: rule.nativeSpeechText,
+      ruleType: "orthographic-recitation-boundary"
+    })),
+  Object.freeze({
+    id: "shiv-tandava-bhujanga-tunga-malikam-full-compound",
+    term: "भुजङ्गतुङ्गमालिकाम्",
+    nativeSpeechText: "भुजङ्ग तुङ्ग मालिकाम्",
+    ruleType: "orthographic-recitation-boundary"
+  })
+]);
 
 class SanskritPronunciationCompilerError extends Error {
   constructor(message, code = "SANSKRIT_COMPILER_ERROR", details = null) {
@@ -2218,6 +2237,127 @@ function buildSourceMap(originalText, replacements) {
 }
 
 
+function compileSanskritRecitationChunking(originalText, selectedVoiceProfile, analysis = null) {
+  const locale = normalizeLocale(selectedVoiceProfile && selectedVoiceProfile.locale);
+  if (!selectedVoiceProfile || selectedVoiceProfile.localService !== true ||
+      !["hi-in", "sa-in"].includes(locale)) return null;
+
+  const rulesByTerm = new Map(SANSKRIT_TTS_RECITATION_CHUNKING_RULES.map(rule => [
+    normalizeTextToken(rule.term), rule
+  ]));
+  const replacements = [];
+
+  for (const token of tokenizeWithOffsets(originalText)) {
+    let startUtf16 = token.startUtf16Index;
+    let endUtf16 = token.endUtf16Index;
+    let candidate = token.text;
+    const suffix = candidate.match(/[।॥][०-९]*[।॥]*$/u);
+    if (suffix) {
+      candidate = candidate.slice(0, -suffix[0].length);
+      endUtf16 -= suffix[0].length;
+    }
+    const prefix = candidate.match(/^[।॥]+/u);
+    if (prefix) {
+      candidate = candidate.slice(prefix[0].length);
+      startUtf16 += prefix[0].length;
+    }
+    const rule = rulesByTerm.get(normalizeTextToken(candidate));
+    if (!rule) continue;
+
+    const sourceText = originalText.slice(startUtf16, endUtf16);
+    if (sourceText.replace(/\s+/gu, "") !== rule.nativeSpeechText.replace(/\s+/gu, "")) continue;
+    const entryId = "recitation-boundary:" + rule.id;
+    const source = {
+      type: "orthographic-recitation-boundary",
+      documentId: "bundled-sanskrit-recitation-boundaries",
+      documentVersion: "1.0.0",
+      entryId,
+      reportedReference: null,
+      primarySourceVerified: false,
+      sourceReviewStatus: "boundary-only-not-a-pronunciation-claim",
+      sourceNote: "केवल पठनीय समास-खंड जोड़े गए हैं। मूल देवनागरी अक्षर, मात्रा, अनुस्वार, विसर्ग और अवग्रह अपरिवर्तित हैं। वास्तविक ध्वनि की पुष्टि चयनित डिवाइस Voice पर श्रवण से ही होगी।",
+      primarySource: null
+    };
+    const documentSource = {
+      id: "bundled-sanskrit-recitation-boundaries",
+      title: "Exact-token Sanskrit recitation boundary hints",
+      documentVersion: "1.0.0",
+      sha256: null,
+      catalogVersion: "single-file-bundled"
+    };
+    const voiceProfile = {
+      engine: selectedVoiceProfile.engine,
+      platform: selectedVoiceProfile.platform || null,
+      voiceName: selectedVoiceProfile.voiceName || null,
+      voiceURI: selectedVoiceProfile.voiceURI || null,
+      locale: selectedVoiceProfile.locale,
+      localService: true,
+      testStatus: "not-tested",
+      testEvidence: null,
+      testedAt: null
+    };
+    const entry = {
+      id: entryId, term: rule.term, nativeSpeechText: rule.nativeSpeechText,
+      source, documentSource, documentVersion: "1.0.0", voiceProfile
+    };
+    replacements.push({
+      entry,
+      ruleId: "recitation-boundary:" + rule.id + ":" + startUtf16,
+      ruleType: "orthographic-recitation-boundary",
+      startUtf16, endUtf16
+    });
+  }
+  if (!replacements.length) return null;
+
+  const mapped = buildSourceMap(originalText, replacements);
+  if (mapped.speechText.replace(/\s+/gu, "") !== originalText.replace(/\s+/gu, "")) return null;
+  const appliedRules = replacements.map(item => deepFreeze({
+    ruleId: item.ruleId,
+    entryId: item.entry.id,
+    ruleType: item.ruleType,
+    term: item.entry.term,
+    matchType: "exact-token",
+    originalForm: originalText.slice(item.startUtf16, item.endUtf16),
+    nativeSpeechText: item.entry.nativeSpeechText,
+    source: item.entry.source,
+    documentSource: item.entry.documentSource,
+    documentVersion: item.entry.documentVersion,
+    voiceProfile: item.entry.voiceProfile,
+    sourceStartUtf16: item.startUtf16,
+    sourceEndUtf16: item.endUtf16
+  }));
+  const compiled = deepFreeze({
+    originalText,
+    speechText: mapped.speechText,
+    modified: mapped.speechText !== originalText,
+    confidence: "orthographic-boundary-only",
+    matchedLexiconEntries: [],
+    appliedRules,
+    warnings: [
+      makeWarning(
+        "ORTHOGRAPHIC_RECITATION_BOUNDARIES_ONLY",
+        "केवल exact-token समास-खंड जोड़े गए हैं। यह IPA, स्वराघात या सही ऑडियो उच्चारण का प्रमाण नहीं है; मूल अक्षर सुरक्षित हैं।",
+        "warning",
+        { locale, sourceCharactersPreserved: true }
+      )
+    ],
+    sourceMap: mapped.sourceMap,
+    compilerVersion: SANSKRIT_PRONUNCIATION_COMPILER_VERSION,
+    improvementId: SWR_TTS_COMPILER_IMPROVEMENT_ID,
+    analysisSummary: {
+      originalTextPreserved: true,
+      orthographicUnitCount: analysis && analysis.phoneticStructure &&
+        Array.isArray(analysis.phoneticStructure.orthographicUnits)
+        ? analysis.phoneticStructure.orthographicUnits.length : 0,
+      phonemeSequenceInferredByAnalyzer: false,
+      phonemeSubstitutionApplied: false,
+      orthographicBoundaryHintsApplied: true,
+      sourceCharactersPreserved: true
+    }
+  });
+  return validateCompiledSpeech(compiled).valid ? compiled : null;
+}
+
 function compileNativeHiTtsCompatibility(originalText, selectedVoiceProfile, analysis = null) {
   const locale = normalizeLocale(selectedVoiceProfile && selectedVoiceProfile.locale);
   if (!selectedVoiceProfile ||
@@ -2496,6 +2636,11 @@ function compileSanskritSpeech(input, options = {}) {
         { browser: selectedVoiceProfile.runtimeBrowser || null, evidence: selectedVoiceProfile.platformEvidence || null }
       ));
     }
+
+    const recitationChunkingOutput = compileSanskritRecitationChunking(
+      originalText, selectedVoiceProfile, analysis
+    );
+    if (recitationChunkingOutput) return recitationChunkingOutput;
 
     // User-reported compatibility transformations are opt-in for diagnostics only.
     // Production Index/TTS requests never enable this flag, so unverified rules cannot
@@ -2932,6 +3077,26 @@ function selfTest() {
 
     const substring = compile("भुजङ्गतुङ्ग", [fixtureEntry({ term: "भुजङ्ग", nativeSpeechText: "भुजङ्गः" })]);
     check("exact-token-does-not-match-substring", substring.speechText === "भुजङ्गतुङ्ग" && !substring.modified);
+    const targetInput = "गलेऽवलम्ब्य लम्बितां भुजङ्गतुङ्गमालिकाम्।";
+    const target = compile(targetInput, [], { allowExperimentalCompatibilityTrial: false });
+    check("shiva-tandava-full-bhujanga-tunga-malika-chunked",
+      target.speechText === "गलेऽवलम्ब्य लम्बितां भुजङ्ग तुङ्ग मालिकाम्।" &&
+      target.modified && target.confidence === "orthographic-boundary-only");
+    check("shiva-tandava-target-source-safe",
+      target.originalText === targetInput &&
+      target.appliedRules.length === 1 &&
+      target.appliedRules[0].ruleType === "orthographic-recitation-boundary" &&
+      target.speechText.replace(/\s+/gu, "") === targetInput.replace(/\s+/gu, "") &&
+      validateCompiledSpeech(target).valid);
+    const near = compile("अभुजङ्गतुङ्गमालिकाम्", [], { allowExperimentalCompatibilityTrial: false });
+    check("shiva-tandava-target-exact-token-only",
+      near.speechText === "अभुजङ्गतुङ्गमालिकाम्" && !near.modified);
+    const suffix = compile("तुङ्गमालिकाम्", [], { allowExperimentalCompatibilityTrial: false });
+    check("shiva-tandava-existing-suffix-chunk",
+      suffix.speechText === "तुङ्ग मालिकाम्" &&
+      suffix.confidence === "orthographic-boundary-only" &&
+      validateCompiledSpeech(suffix).valid);
+
 
     const unreviewedDirectEntry = fixtureEntry({
       reviewStatus: "needs-review",
@@ -4123,12 +4288,60 @@ async function runIntegrationSelfTest() {
     const outcome = await engine.speak(mantra, { voice: localVoice, language: "hi" });
     add("native-backend-receives-compiled-source-text",
       Boolean(outcome && outcome.status === "ended" && capturedSpeech[0] === mantra));
+    const mantraBoundarySnapshot = capturedBoundary;
+    const mantraPronunciationMetadataSnapshot = capturedPronunciationMetadata;
     add("g2p-metadata-and-word-boundary-events-flow",
-      Boolean(capturedPronunciationMetadata &&
-        capturedPronunciationMetadata.mode === "analysis-only" &&
-        capturedPronunciationMetadata.g2p &&
-        capturedPronunciationMetadata.g2p.phonemicTransliteration === "oṃ namaḥ śivāya" &&
-        capturedBoundary && capturedBoundary.backendId === "native" && capturedBoundary.charLength === 2));
+      Boolean(mantraPronunciationMetadataSnapshot &&
+        mantraPronunciationMetadataSnapshot.mode === "analysis-only" &&
+        mantraPronunciationMetadataSnapshot.g2p &&
+        mantraPronunciationMetadataSnapshot.g2p.phonemicTransliteration === "oṃ namaḥ śivāya" &&
+        mantraBoundarySnapshot && mantraBoundarySnapshot.backendId === "native" && mantraBoundarySnapshot.charLength === 2));
+
+    const shivaTandavaVerses = Object.freeze([
+      "जटाटवीगलज्जलप्रवाहपावितस्थले गलेऽवलम्ब्य लम्बितां भुजङ्गतुङ्गमालिकाम् । डमड्डमड्डमड्डमन्निनादवड्डमर्वयं चकार चण्डताण्डवं तनोतु नः शिवः शिवम् ॥१॥",
+      "जटाकटाहसम्भ्रमभ्रमन्निलिम्पनिर्झरी विलोलवीचिवल्लरीविराजमानमूर्धनि । धगद्धगद्धगज्ज्वलल्ललाटपट्टपावके किशोरचन्द्रशेखरे रतिः प्रतिक्षणं मम ॥२॥",
+      "धराधरेन्द्रनन्दिनीविलासबन्धुबन्धुर स्फुरद्दिगन्तसन्ततिप्रमोदमानमानसे । कृपाकटाक्षधोरणीनिरुद्धदुर्धरापदि क्वचिद्दिगम्बरे मनो विनोदमेतु वस्तुनि ॥३॥",
+      "जटाभुजङ्गपिङ्गलस्फुरत्फणामणिप्रभा कदम्बकुङ्कुमद्रवप्रलिप्तदिग्वधूमुखे । मदान्धसिन्धुरस्फुरत्त्वगुत्तरीयमेदुरे मनो विनोदमद्भुतं बिभर्तु भूतभर्तरि ॥४॥",
+      "सहस्रलोचनप्रभृत्यशेषलेखशेखर प्रसूनधूलिधोरणीविधूसराङ्घ्रिपीठभूः । भुजङ्गराजमालया निबद्धजाटजूटकः श्रियै चिराय जायतां चकोरबन्धुशेखरः ॥५॥",
+      "ललाटचत्वरज्वलद्धनञ्जयस्फुलिङ्गभा निपीतपञ्चसायकं नमन्निलिम्पनायकम् । सुधामयूखलेखया विराजमानशेखरं महाकपालि सम्पदे शिरो जटालमस्तु नः ॥६॥",
+      "करालभालपट्टिकाधगद्धगद्धगज्ज्वलद्धनञ्जयाहुतीकृतप्रचण्डपञ्चसायके । धराधरेन्द्रनन्दिनीकुचाग्रचित्रपत्रकप्रकल्पनैकशिल्पिनि त्रिलोचने रतिर्मम ॥७॥",
+      "नवीनमेघमण्डलीनिरुद्धदुर्धरस्फुरत् कुहूनिशीथिनीतमःप्रबन्धबद्धकन्धरः । निलिम्पनिर्झरीधरस्तनोतु कृत्तिसिन्धुरः कलानिधानबन्धुरः श्रियं जगद्धुरन्धरः ॥८॥",
+      "प्रफुल्लनीलपङ्कजप्रपञ्चकालिमप्रभाविलम्बिकण्ठकन्दलीरुचिप्रबद्धकन्धरम् । स्मरच्छिदं पुरच्छिदं भवच्छिदं मखच्छिदं गजच्छिदान्धकच्छिदं तमन्तकच्छिदं भजे ॥९॥",
+      "अखर्वसर्वमङ्गलाकलाकदम्बमञ्जरी रसप्रवाहमाधुरीविजृम्भणामधुव्रतम् । स्मरान्तकं पुरान्तकं भवान्तकं मखान्तकं गजान्तकान्धकान्तकं तमन्तकान्तकं भजे ॥१०॥",
+      "जयत्वदभ्रविभ्रमभ्रमद्भुजङ्गमश्वस द्विनिर्गमत्क्रमस्फुरत्करालभालहव्यवाट् । धिमिद्धिमिद्धिमिद्ध्वनन्मृदङ्गतुङ्गमङ्गलध्वनिक्रमप्रवर्तितप्रचण्डताण्डवः शिवः ॥११॥",
+      "दृषद्विचित्रतल्पयोर्भुजङ्गमौक्तिकस्रजोर् गरिष्ठरत्नलोष्ठयोः सुहृद्विपक्षपक्षयोः । तृणारविन्दचक्षुषोः प्रजामहीमहेन्द्रयोः समं प्रवर्तयन्मनः कदा सदाशिवं भजे ॥१२॥",
+      "कदा निलिम्पनिर्झरीनिकुञ्जकोटरे वसन् विमुक्तदुर्मतिः सदा शिरःस्थमञ्जलिं वहन् । विलोललोललोचनो ललामभाललग्नकः शिवेति मन्त्रमुच्चरन् कदा सुखी भवाम्यहम् ॥१३॥",
+      "निलिम्पनाथनागरीकदम्बमौलमल्लिका निगुम्फनिर्भरक्षरन्मधूष्णिकामनोहरः । तनोतु नो मनोमुदं विनोदिनीमहर्निशं परश्रियः परं पदं तदङ्गजत्विषां चयः ॥१४॥",
+      "प्रचण्डवाडवानलप्रभाशुभप्रचारणी महाष्टसिद्धिकामिनीजनाऽवहूतजल्पना । विमुक्तवामलोचनाविवाहकालिकध्वनिः शिवेति मन्त्रभूषणा जगज्जयाय जायताम् ॥१५॥",
+      "इमं हि नित्यमेवमुक्तमुत्तमोत्तमं स्तवं पठन्स्मरन्ब्रुवन्नरो विशुद्धिमेतिसन्ततम् । हरे गुरौ सुभक्तिमाशु याति नाऽन्यथा गतिं विमोहनं हि देहिनां सुशङ्करस्य चिन्तनम् ॥१६॥",
+      "पूजावसानसमये दशवक्त्रगीतं यः शम्भूपूजनपरं पठति प्रदोषे । तस्य स्थिरां रथगजेन्द्रतुरङ्गयुक्तां लक्ष्मीं सदैव सुमुखीं प्रददाति शम्भुः ॥१७॥"
+    ]);
+    const stotraCaptureStart = capturedSpeech.length;
+    let stotraPreparedSafely = shivaTandavaVerses.length === 17;
+    const preparedStotraSpeech = [];
+    for (const verse of shivaTandavaVerses) {
+      const preparedVerse = engine.prepareSpeech(verse, { voice: localVoice, backendType: "native" });
+      const preservesCharacters =
+        preparedVerse.originalText === verse &&
+        preparedVerse.speechText.replace(/\s+/gu, "") === verse.replace(/\s+/gu, "") &&
+        preparedVerse.compilerValidation && preparedVerse.compilerValidation.valid === true;
+      if (!preservesCharacters) stotraPreparedSafely = false;
+      preparedStotraSpeech.push(preparedVerse.speechText);
+      const verseOutcome = await engine.speak(verse, { voice: localVoice, language: "hi" });
+      if (!verseOutcome || verseOutcome.status !== "ended") stotraPreparedSafely = false;
+    }
+    const stotraCapturedSpeech = capturedSpeech.slice(stotraCaptureStart);
+    add("complete-shiva-tandava-17-verses-and-phalashruti-reach-native-tts",
+      stotraPreparedSafely && stotraCapturedSpeech.length === 17 &&
+      stotraCapturedSpeech.every((text, index) => text === preparedStotraSpeech[index]));
+    add("shiva-tandava-bhujanga-tunga-malikam-native-text-is-chunked",
+      stotraCapturedSpeech.length === 17 &&
+      stotraCapturedSpeech[0].includes("भुजङ्ग तुङ्ग मालिकाम्"));
+    add("complete-shiva-tandava-source-characters-remain-unchanged",
+      stotraPreparedSafely &&
+      shivaTandavaVerses.every((verse, index) =>
+        preparedStotraSpeech[index].replace(/\s+/gu, "") === verse.replace(/\s+/gu, "")));
+
 
     holdNextUtterance = true;
     const pendingSpeech = engine.speak("परीक्षण पाठ", { voice: localVoice, language: "hi" });
@@ -5079,7 +5292,11 @@ function createTtsEngine(options = {}) {
       ? compilerOutput.matchedLexiconEntries : Object.freeze([]);
     const fallbackRules = compilerValidation.valid && Array.isArray(compilerOutput.warnings)
       ? compilerOutput.warnings : Object.freeze([]);
+    const recitationBoundaryApplied = compilerValidation.valid &&
+      appliedRules.some(rule => rule && rule.ruleType === "orthographic-recitation-boundary");
     const knowledgeAppliedToSpeech = compilerValidation.valid &&
+      speechText !== text && appliedRules.length > 0 && matchedLexiconEntries.length > 0;
+    const safeToTransform = compilerValidation.valid &&
       speechText !== text && appliedRules.length > 0;
 
     let adapterDiagnostics = null;
@@ -5113,6 +5330,8 @@ function createTtsEngine(options = {}) {
       compilerWarningCount: fallbackRules.length,
       matchedLexiconEntryCount: matchedLexiconEntries.length,
       appliedRuleCount: appliedRules.length,
+      recitationBoundaryApplied,
+      recitationBoundaryRuleCount: appliedRules.filter(rule => rule && rule.ruleType === "orthographic-recitation-boundary").length,
       knowledgeAppliedToSpeech,
       originalTextRetained: compilerOutput.originalText === text,
       speechTextModified: speechText !== text,
@@ -5124,7 +5343,7 @@ function createTtsEngine(options = {}) {
       originalText: text,
       speechText,
       modified: speechText !== text,
-      safeToTransform: knowledgeAppliedToSpeech,
+      safeToTransform,
       knowledgeGuidance,
       knowledgeAppliedToSpeech,
       matchedLexiconEntries,
