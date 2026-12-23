@@ -1653,7 +1653,7 @@ const NATIVE_TTS_ENGINE = "Web Speech API SpeechSynthesis";
 const MAX_TEXT_LENGTH = 100000;
 const DEVANAGARI_TOKEN = /^[\u0900-\u097F\uA8E0-\uA8FF\u{11B00}-\u{11B0A}\u{1CD0}-\u{1CFA}]+$/u;
 const WORD_PATTERN_SOURCE = "[\\u0900-\\u097F\\uA8E0-\\uA8FF\\u{11B00}-\\u{11B0A}\\u{1CD0}-\\u{1CFA}]+";
-const CONFIDENCE_STATES = new Set(["verified", "fallback", "ambiguous", "orthographic-boundary-only"]);
+const CONFIDENCE_STATES = new Set(["fallback", "ambiguous"]);
 
 /*
  * These exact-token aliases are a temporary Native Hindi TTS compatibility layer.
@@ -1661,93 +1661,8 @@ const CONFIDENCE_STATES = new Set(["verified", "fallback", "ambiguous", "orthogr
  * text, and G2P source remain unchanged. These are not grammar/orthography corrections,
  * IPA, voice-cloning, or a claim of verified recitation; they require device listening.
  */
-const NATIVE_HI_TTS_COMPATIBILITY_RULES = Object.freeze([
-  Object.freeze({ id: "shiv-tandava-compound-01", term: "जटाटवीगलज्जलप्रवाहपावितस्थले", nativeSpeechText: "जटाटवी गलज्जल प्रवाह पावित स्थले" }),
-  Object.freeze({ id: "shiv-tandava-compound-02", term: "तुङ्गमालिकाम्", nativeSpeechText: "तुङ्ग मालिकाम्" }),
-  Object.freeze({ id: "shiv-tandava-compound-03", term: "चण्डताण्डवं", nativeSpeechText: "चण्ड ताण्डवं" }),
-  Object.freeze({ id: "shiv-tandava-compound-04", term: "जटाकटाहसम्भ्रमभ्रमन्निलिम्पनिर्झरी", nativeSpeechText: "जटा कटाह सम्भ्रम भ्रमन् निलिम्प निर्झरी" }),
-  Object.freeze({ id: "shiv-tandava-compound-05", term: "विलोलवीचिवल्लरीविराजमानमूर्धनि", nativeSpeechText: "विलोल वीचि वल्लरी विराजमान मूर्धनि" }),
-  Object.freeze({ id: "shiv-tandava-compound-06", term: "किशोरचन्द्रशेखरे", nativeSpeechText: "किशोर चन्द्र शेखरे" }),
-  Object.freeze({ id: "shiv-tandava-compound-07", term: "धराधरेन्द्रनन्दिनीविलासबन्धुबन्धुर", nativeSpeechText: "धराधरेन्द्र नन्दिनी विलास बन्धु बन्धुर" }),
-  Object.freeze({ id: "shiv-tandava-compound-08", term: "स्फुरद्दिगन्तसन्ततिप्रमोदमानमानसे", nativeSpeechText: "स्फुरद् दिगन्त सन्तति प्रमोदमान मानसे" }),
-  Object.freeze({ id: "shiv-tandava-compound-09", term: "कृपाकटाक्षधोरणीनिरुद्धदुर्धरापदि", nativeSpeechText: "कृपा कटाक्ष धोरणी निरुद्ध दुर्धरापदि" }),
-  Object.freeze({ id: "shiv-tandava-compound-10", term: "क्वचिद्दिगम्बरे", nativeSpeechText: "क्वचिद् दिगम्बरे" }),
-  Object.freeze({ id: "shiv-tandava-compound-11", term: "पिङ्गलस्फुरत्फणा", nativeSpeechText: "पिङ्गल स्फुरत् फणा" }),
-  Object.freeze({ id: "shiv-tandava-compound-12", term: "कदम्बकुङ्कुमद्रवप्रलिप्तदिग्वधूमुखे", nativeSpeechText: "कदम्ब कुङ्कुम द्रव प्रलिप्त दिग्वधू मुखे" }),
-  Object.freeze({ id: "shiv-tandava-compound-13", term: "मदान्धसिन्धुरस्फुरत्त्वगुत्तरीयमेदुरे", nativeSpeechText: "मदान्ध सिन्धुर स्फुरत् त्वगुत्तरीय मेदुरे" }),
-  Object.freeze({ id: "shiv-tandava-compound-14", term: "विनोदमद्भुतं", nativeSpeechText: "विनोद मद्भुतम्" }),
-  Object.freeze({ id: "shiv-tandava-compound-15", term: "सहस्रलोचनप्रभृत्यशेषलेखशेखर", nativeSpeechText: "सहस्र लोचन प्रभृत्यशेष लेख शेखर" }),
-  Object.freeze({ id: "shiv-tandava-compound-16", term: "प्रसूनधूलिधोरणीविधूसराङ्घ्रिपीठभूः", nativeSpeechText: "प्रसून धूलि धोरणी विधूसराङ्घ्रि पीठ भूः" }),
-  Object.freeze({ id: "shiv-tandava-compound-17", term: "चकोरबन्धुशेखरः", nativeSpeechText: "चकोर बन्धु शेखरः" }),
-  Object.freeze({ id: "shiv-tandava-compound-18", term: "ललाटचत्वरज्वलद्धनञ्जयस्फुलिङ्गभा", nativeSpeechText: "ललाट चत्वर ज्वलद् धनञ्जय स्फुलिङ्ग भा" }),
-  Object.freeze({ id: "shiv-tandava-compound-19", term: "निपीतपञ्चसायकं", nativeSpeechText: "निपीत पञ्च सायकं" }),
-  Object.freeze({ id: "shiv-tandava-compound-20", term: "नमन्निलिम्पनायकम्", nativeSpeechText: "नमन् निलिम्प नायकम्" }),
-  Object.freeze({ id: "shiv-tandava-compound-21", term: "सुधामयूखलेखया", nativeSpeechText: "सुधा मयूख लेखया" }),
-  Object.freeze({ id: "shiv-tandava-compound-22", term: "विराजमानशेखरं", nativeSpeechText: "विराजमान शेखरं" }),
-  Object.freeze({ id: "shiv-tandava-compound-23", term: "महाकपालिसम्पदे", nativeSpeechText: "महाकपालि सम्पदे" }),
-  Object.freeze({ id: "shiv-tandava-compound-24", term: "नवीनमेघमण्डलीनिरुद्धदुर्धरस्फुरत्", nativeSpeechText: "नवीन मेघ मण्डली निरुद्ध दुर्धर स्फुरत्" }),
-  Object.freeze({ id: "shiv-tandava-compound-25", term: "कुहूनिशीथिनीतमःप्रबन्धबद्धकन्धरः", nativeSpeechText: "कुहू निशीथिनी तमः प्रबन्ध बद्ध कन्धरः" }),
-  Object.freeze({ id: "shiv-tandava-compound-26", term: "कृत्तिसिन्धुरः", nativeSpeechText: "कृत्ति सिन्धुरः" }),
-  Object.freeze({ id: "shiv-tandava-compound-27", term: "कलानिधानबन्धुरः", nativeSpeechText: "कला निधान बन्धुरः" }),
-  Object.freeze({ id: "shiv-tandava-compound-28", term: "जगद्धुरन्धरः", nativeSpeechText: "जगद् धुरन्धरः" }),
-  Object.freeze({ id: "shiv-tandava-compound-29", term: "प्रफुल्लनीलपङ्कजप्रपञ्चकालिमप्रभावलम्बिकण्ठकन्दलीरुचिप्रबद्धकन्धरम्", nativeSpeechText: "प्रफुल्ल नील पङ्कज प्रपञ्च कालिम प्रभा वलम्बि कण्ठ कन्दली रुचि प्रबद्ध कन्धरम्" }),
-  Object.freeze({ id: "shiv-tandava-compound-30", term: "अखर्वसर्वमङ्गलाकलाकदम्बमञ्जरी", nativeSpeechText: "अखर्व सर्वमङ्गला कला कदम्ब मञ्जरी" }),
-  Object.freeze({ id: "shiv-tandava-compound-31", term: "रसप्रवाहमाधुरीविजृम्भणामधुव्रतम्", nativeSpeechText: "रस प्रवाह माधुरी विजृम्भणा मधुव्रतम्" }),
-  Object.freeze({ id: "shiv-tandava-compound-32", term: "विनिर्गमत्क्रमस्फुरत्करालभालहव्यवाट्", nativeSpeechText: "विनिर्गमत् क्रम स्फुरत् कराल भाल हव्यवाट्" }),
-  Object.freeze({ id: "shiv-tandava-compound-33", term: "ध्वनिक्रमप्रवर्तितप्रचण्डताण्डवः", nativeSpeechText: "ध्वनि क्रम प्रवर्तित प्रचण्ड ताण्डवः" }),
-  Object.freeze({ id: "shiv-tandava-compound-34", term: "गरिष्ठरत्नलोष्ठयोः", nativeSpeechText: "गरिष्ठ रत्न लोष्ठयोः" }),
-  Object.freeze({ id: "shiv-tandava-compound-35", term: "सुहृद्विपक्षपक्षयोः", nativeSpeechText: "सुहृद् विपक्ष पक्षयोः" }),
-  Object.freeze({ id: "shiv-tandava-compound-36", term: "तृणारविन्दचक्षुषोः", nativeSpeechText: "तृणारविन्द चक्षुषोः" }),
-  Object.freeze({ id: "shiv-tandava-compound-37", term: "प्रजामहीमहेन्द्रयोः", nativeSpeechText: "प्रजा मही महेन्द्रयोः" }),
-  Object.freeze({ id: "shiv-tandava-compound-38", term: "समप्रवृत्तिकः", nativeSpeechText: "सम प्रवृत्तिकः" }),
-  Object.freeze({ id: "shiv-tandava-compound-39", term: "निलिम्पनिर्झरीनिकुञ्जकोटरे", nativeSpeechText: "निलिम्प निर्झरी निकुञ्ज कोटरे" }),
-  Object.freeze({ id: "shiv-tandava-compound-40", term: "विमुक्तदुर्मतिः", nativeSpeechText: "विमुक्त दुर्मतिः" }),
-  Object.freeze({ id: "shiv-tandava-compound-41", term: "विमुक्तलोललोचनो", nativeSpeechText: "विमुक्त लोल लोचनो" }),
-  Object.freeze({ id: "shiv-tandava-compound-42", term: "ललामभाललग्नकः", nativeSpeechText: "ललाम भाल लग्नकः" }),
-  Object.freeze({ id: "shiv-tandava-compound-43", term: "दशवक्त्रगीतं", nativeSpeechText: "दश वक्त्र गीतं" }),
-  Object.freeze({ id: "shiv-tandava-compound-44", term: "शम्भुपूजनपरं", nativeSpeechText: "शम्भु पूजन परं" }),
-  Object.freeze({ id: "shiv-tandava-compound-45", term: "रथगजेन्द्रतुरङ्गयुक्तां", nativeSpeechText: "रथ गजेन्द्र तुरङ्ग युक्तां" }),
-  Object.freeze({ id: "shiv-tandava-final-anusvara-02", term: "प्रचण्डताण्डवं", nativeSpeechText: "प्रचण्डताण्डवम्" }),
-  Object.freeze({ id: "shiv-tandava-final-anusvara-03", term: "अञ्जलिं", nativeSpeechText: "अञ्जलिम्" }),
-  Object.freeze({ id: "shiv-tandava-final-anusvara-04", term: "इमं", nativeSpeechText: "इमम्" }),
-  Object.freeze({ id: "shiv-tandava-final-anusvara-05", term: "उत्तमोत्तमं", nativeSpeechText: "उत्तमोत्तमम्" }),
-  Object.freeze({ id: "shiv-tandava-final-anusvara-06", term: "स्तवं", nativeSpeechText: "स्तवम्" }),
-
-  Object.freeze({ id: "rudrashtaka-final-anusvara-nirvanarupam", term: "निर्वाणरूपं", nativeSpeechText: "निर्वाणरूपम्" }),
-  Object.freeze({ id: "rudrashtaka-final-anusvara-nijam", term: "निजं", nativeSpeechText: "निजम्" }),
-  Object.freeze({ id: "rudrashtaka-final-anusvara-niriham", term: "निरीहं", nativeSpeechText: "निरीहम्" }),
-  Object.freeze({ id: "rudrashtaka-final-anusvara-gotitamisham", term: "गोतीतमीशं", nativeSpeechText: "गोतीतमीशम्" }),
-  Object.freeze({ id: "rudrashtaka-janga-short-hi-tts", term: "भुजङ्ग", nativeSpeechText: "भुजन्ग" }),
-  Object.freeze({ id: "rudrashtaka-janga-hi-tts", term: "भुजङ्गा", nativeSpeechText: "भुजन्गा" }),
-  Object.freeze({ id: "rudrashtaka-avagraha-bajeham", term: "भजेऽहं", nativeSpeechText: "भजेहम्" }),
-  Object.freeze({ id: "rudrashtaka-avagraha-natoham", term: "नतोऽहम्", nativeSpeechText: "नतोहम्" }),
-  Object.freeze({ id: "rudrashtaka-avagraha-bajeham-halant-variant", term: "भजेऽहम्", nativeSpeechText: "भजेहम्" }),
-  Object.freeze({ id: "rudrashtaka-avagraha-bajeham-explicit-a-m", term: "भजेअहम्", nativeSpeechText: "भजेहम्" }),
-  Object.freeze({ id: "rudrashtaka-avagraha-bajeham-explicit-a-anusvara", term: "भजेअहं", nativeSpeechText: "भजेहम्" }),
-  Object.freeze({ id: "rudrashtaka-avagraha-natoham-explicit-a-m", term: "नतोअहम्", nativeSpeechText: "नतोहम्" }),
-  Object.freeze({ id: "rudrashtaka-avagraha-natoham-explicit-a-anusvara", term: "नतोअहं", nativeSpeechText: "नतोहम्" }),
-  Object.freeze({ id: "rudrashtaka-avagraha-natoham-anusvara-variant", term: "नतोऽहं", nativeSpeechText: "नतोहम्" })
-]);
-
-
-
-const SANSKRIT_TTS_RECITATION_CHUNKING_RULES = Object.freeze([
-  ...NATIVE_HI_TTS_COMPATIBILITY_RULES
-    .filter(rule =>
-      rule.id.startsWith("shiv-tandava-compound-") &&
-      rule.term.replace(/\s+/gu, "") === rule.nativeSpeechText.replace(/\s+/gu, "")
-    )
-    .map(rule => Object.freeze({
-      id: rule.id, term: rule.term, nativeSpeechText: rule.nativeSpeechText,
-      ruleType: "orthographic-recitation-boundary"
-    })),
-  Object.freeze({
-    id: "shiv-tandava-bhujanga-tunga-malikam-full-compound",
-    term: "भुजङ्गतुङ्गमालिकाम्",
-    nativeSpeechText: "भुजङ्ग तुङ्ग मालिकाम्",
-    ruleType: "orthographic-recitation-boundary"
-  })
-]);
+const NATIVE_HI_TTS_COMPATIBILITY_RULES = Object.freeze([]);
+const SANSKRIT_TTS_RECITATION_CHUNKING_RULES = Object.freeze([]);
 
 class SanskritPronunciationCompilerError extends Error {
   constructor(message, code = "SANSKRIT_COMPILER_ERROR", details = null) {
@@ -1806,6 +1721,9 @@ function isValidLocale(value) {
 
 
 function createNativeHiTtsCompatibilityEntries(selectedVoiceProfile, existingEntries = []) {
+  // SOURCE_TEXT_TRANSFORMATIONS_DISABLED: immutable sacred-source lock.
+  return [];
+
   if (!selectedVoiceProfile || normalizeLocale(selectedVoiceProfile.locale) !== "hi-in") return [];
   const existingTerms = new Set(existingEntries
     .filter(entry => isObject(entry) && isNonEmptyString(entry.term))
@@ -2238,6 +2156,9 @@ function buildSourceMap(originalText, replacements) {
 
 
 function compileSanskritRecitationChunking(originalText, selectedVoiceProfile, analysis = null) {
+  // SOURCE_TEXT_TRANSFORMATIONS_DISABLED: immutable sacred-source lock.
+  return null;
+
   const locale = normalizeLocale(selectedVoiceProfile && selectedVoiceProfile.locale);
   if (!selectedVoiceProfile || selectedVoiceProfile.localService !== true ||
       !["hi-in", "sa-in"].includes(locale)) return null;
@@ -2359,6 +2280,9 @@ function compileSanskritRecitationChunking(originalText, selectedVoiceProfile, a
 }
 
 function compileNativeHiTtsCompatibility(originalText, selectedVoiceProfile, analysis = null) {
+  // SOURCE_TEXT_TRANSFORMATIONS_DISABLED: immutable sacred-source lock.
+  return null;
+
   const locale = normalizeLocale(selectedVoiceProfile && selectedVoiceProfile.locale);
   if (!selectedVoiceProfile ||
       !["hi-in", "sa-in"].includes(locale) ||
@@ -2523,6 +2447,14 @@ function validateCompiledSpeech(compiled) {
   }
   if (typeof compiled.modified !== "boolean") errors.push("modified-must-be-boolean");
   if (!CONFIDENCE_STATES.has(compiled.confidence)) errors.push("invalid-confidence-state");
+  if (typeof compiled.originalText === "string" && typeof compiled.speechText === "string" &&
+      compiled.speechText !== compiled.originalText) {
+    errors.push("SACRED_SOURCE_TEXT_MUTATION_BLOCKED");
+  }
+  if (compiled.modified !== false) errors.push("SACRED_SOURCE_TEXT_MODIFIED_FLAG_MUST_BE_FALSE");
+  if (Array.isArray(compiled.appliedRules) && compiled.appliedRules.length !== 0) {
+    errors.push("SACRED_SOURCE_TEXT_RULE_APPLICATION_PROHIBITED");
+  }
   if (!Array.isArray(compiled.matchedLexiconEntries)) errors.push("matchedLexiconEntries-must-be-an-array");
   if (!Array.isArray(compiled.appliedRules)) errors.push("appliedRules-must-be-an-array");
   if (!Array.isArray(compiled.warnings)) errors.push("warnings-must-be-an-array");
@@ -2561,6 +2493,7 @@ function validateCompiledSpeech(compiled) {
       }
 
       if (segment.kind === "replace") {
+        errors.push("SACRED_SOURCE_TEXT_REPLACEMENT_SEGMENT_PROHIBITED");
         replacementCount += 1;
         if (!isNonEmptyString(segment.ruleId) || !isNonEmptyString(segment.entryId) ||
             !isObject(segment.source) || !isObject(segment.documentSource) ||
@@ -2585,342 +2518,35 @@ function compileSanskritSpeech(input, options = {}) {
   const request = normalizeCompileRequest(input, options);
   const originalText = request.originalText;
   if (typeof originalText !== "string") {
-    throw new SanskritPronunciationCompilerError("originalText string आवश्यक है।", "ORIGINAL_TEXT_REQUIRED");
+    throw new SanskritPronunciationCompilerError(
+      "originalText string आवश्यक है।",
+      "ORIGINAL_TEXT_REQUIRED"
+    );
   }
+
+  const warnings = [
+    makeWarning(
+      "SACRED_SOURCE_TEXT_IMMUTABLE",
+      "अक्षरशः मूल-पाठ वाचन लॉक सक्रिय है। G2P/IPA/Lexicon केवल निदान हैं; पाठ-परिवर्तन निषिद्ध है।",
+      "warning",
+      {
+        sourceTextImmutable: true,
+        exactCodePointSequenceRequired: true,
+        transformedSpeechTextProhibited: true,
+        adapterLookupSkipped: true,
+        compatibilityRulesDisabled: true,
+        recitationChunkingDisabled: true
+      }
+    )
+  ];
   if (originalText.length > MAX_TEXT_LENGTH) {
-    return fallbackResult(originalText, [
-      makeWarning("TEXT_LENGTH_LIMIT_EXCEEDED", "मूल पाठ निर्धारित Compiler सीमा से बड़ा है; मूल पाठ सुरक्षित रखा गया।", "warning")
-    ]);
+    warnings.push(makeWarning(
+      "TEXT_LENGTH_LIMIT_EXCEEDED",
+      "पाठ निर्धारित सीमा से बड़ा है; मूल पाठ यथावत रखा गया है।",
+      "warning"
+    ));
   }
-
-  const warnings = [];
-  try {
-    const shakha = request.shakha || (isObject(request.context) ? request.context.shakha : null) || null;
-    const analyzer = isObject(request.analyzer) ? request.analyzer : {};
-    const runAnalysis = typeof analyzer.analyzeVedicText === "function" ? analyzer.analyzeVedicText : analyzeVedicText;
-    const runCandidateAnalysis = typeof analyzer.analyzePronunciationCandidates === "function"
-      ? analyzer.analyzePronunciationCandidates : analyzePronunciationCandidates;
-
-    const analysis = request.analysis || runAnalysis(originalText, { shakha });
-    if (!isObject(analysis) || analysis.originalText !== originalText ||
-        analysis.originalTextPreserved !== true || !isObject(analysis.phoneticStructure) ||
-        analysis.phoneticStructure.originalText !== originalText ||
-        !Array.isArray(analysis.phoneticStructure.orthographicUnits)) {
-      return fallbackResult(originalText, [
-        makeWarning("ANALYZER_RESULT_INVALID", "Analyzer का Structured Phonetic Result मूल पाठ से मेल नहीं खाता; कोई परिवर्तन लागू नहीं किया गया।", "warning")
-      ], analysis);
-    }
-
-    if (Array.isArray(analysis.unclassifiedMarks) && analysis.unclassifiedMarks.length) {
-      warnings.push(makeWarning("UNCLASSIFIED_MARKS_PRESERVED", "अज्ञात लिपि/संयोजन चिह्न यथावत रखे गए; उनसे जुड़े शब्दों पर अनुमानित परिवर्तन लागू नहीं होगा।", "ambiguous", {
-        count: analysis.unclassifiedMarks.length
-      }));
-    }
-    if ((Array.isArray(analysis.accentMarks) && analysis.accentMarks.length) ||
-        (Array.isArray(analysis.vedicMarks) && analysis.vedicMarks.length) ||
-        analysis.hasVedicExtensions === true || analysis.hasSamavedaExtended === true) {
-      warnings.push(makeWarning("VEDIC_MARKS_PRESERVED", "वैदिक स्वराघात/विशेष चिह्न यथावत रखे गए; Compiler उनके लिए स्वराघात उत्पन्न या परिवर्तित नहीं करता।", "ambiguous"));
-    }
-
-    const voiceResult = resolveVoiceProfile(request.voice || request.selectedVoice, request.voiceProfile || {});
-    if (!voiceResult.valid) {
-      warnings.push(makeWarning(voiceResult.code, voiceResult.message, "warning", voiceResult.details || null));
-      return fallbackResult(originalText, warnings, analysis);
-    }
-    const selectedVoiceProfile = voiceResult.profile;
-    if (!selectedVoiceProfile.platformVerified) {
-      warnings.push(makeWarning(
-        "NATIVE_VOICE_PLATFORM_UNVERIFIED",
-        "Chrome ब्राउज़र की पहचान उपलब्ध है, लेकिन Android OS/platform की पुष्टि browser metadata से नहीं हुई। Android Chrome-विशिष्ट Lexicon नियम तब तक लागू नहीं होंगे जब तक platform सत्यापित न हो।",
-        "warning",
-        { browser: selectedVoiceProfile.runtimeBrowser || null, evidence: selectedVoiceProfile.platformEvidence || null }
-      ));
-    }
-
-    const recitationChunkingOutput = compileSanskritRecitationChunking(
-      originalText, selectedVoiceProfile, analysis
-    );
-    if (recitationChunkingOutput) return recitationChunkingOutput;
-
-    // User-reported compatibility transformations are opt-in for diagnostics only.
-    // Production Index/TTS requests never enable this flag, so unverified rules cannot
-    // rewrite mantras or Sanskrit source text by default.
-    if (request.allowExperimentalCompatibilityTrial === true) {
-      const compatibilityOutput = compileNativeHiTtsCompatibility(originalText, selectedVoiceProfile, analysis);
-      if (compatibilityOutput) return compatibilityOutput;
-    }
-
-    const adapter = request.adapter || request.knowledgeAdapter;
-    if (!isObject(adapter) || typeof adapter.getPronunciationEntries !== "function") {
-      warnings.push(makeWarning("PRONUNCIATION_ADAPTER_UNAVAILABLE", "सत्यापित Pronunciation Lexicon उपलब्ध नहीं है; Native TTS को मूल पाठ दिया जाएगा।", "warning"));
-      return fallbackResult(originalText, warnings, analysis);
-    }
-    const pronunciationOptions = {
-      voiceLocale: selectedVoiceProfile.locale,
-      voiceProfile: {
-        engine: selectedVoiceProfile.engine,
-        platform: selectedVoiceProfile.platform,
-        voiceName: selectedVoiceProfile.voiceName,
-        voiceURI: selectedVoiceProfile.voiceURI
-      },
-      shakha,
-      patha: request.patha || (isObject(request.context) ? request.context.patha : null) || null,
-      context: request.context || {}
-    };
-
-    const requestedShakha = pronunciationOptions.shakha;
-    const shakhaQueries = requestedShakha
-      ? Array.from(new Set([
-          requestedShakha,
-          normalizeShakha(requestedShakha),
-          normalizeShakha(requestedShakha) === "rigveda-shakala" ? "shaakala" : requestedShakha,
-          normalizeShakha(requestedShakha) === "rigveda-shakala" ? "shakala" : requestedShakha
-        ]))
-      : [null];
-    const candidateMap = new Map();
-    for (const queryShakha of shakhaQueries) {
-      const queryOptions = { ...pronunciationOptions, shakha: queryShakha || undefined };
-      const batch = adapter.getPronunciationEntries(originalText, queryOptions);
-      if (!Array.isArray(batch)) {
-        warnings.push(makeWarning("LEXICON_RESULT_INVALID", "Adapter ने वैध Pronunciation Entry सूची नहीं दी; मूल पाठ सुरक्षित रखा गया।", "warning"));
-        return fallbackResult(originalText, warnings, analysis);
-      }
-      for (const entry of batch) {
-        if (isObject(entry) && isNonEmptyString(entry.id) && !candidateMap.has(entry.id)) {
-          candidateMap.set(entry.id, entry);
-        }
-      }
-    }
-    const existingCandidates = Array.from(candidateMap.values());
-    for (const entry of createNativeHiTtsCompatibilityEntries(selectedVoiceProfile, existingCandidates)) {
-      candidateMap.set(entry.id, entry);
-    }
-    const candidates = Array.from(candidateMap.values());
-    if (!candidates.length) {
-      warnings.push(makeWarning("NO_ACTIVE_LEXICON_MATCH", "चयनित Voice और Context के लिए कोई सक्रिय तथा उपयोग योग्य Pronunciation Entry उपलब्ध नहीं है; Native TTS Fallback लागू है।", "warning"));
-      return fallbackResult(originalText, warnings, analysis);
-    }
-
-    const candidateAnalysis = runCandidateAnalysis(originalText, candidates, { shakha });
-    if (!isObject(candidateAnalysis) || candidateAnalysis.originalText !== originalText ||
-        candidateAnalysis.speechText !== originalText || candidateAnalysis.speechTextModified !== false ||
-        !Array.isArray(candidateAnalysis.matches)) {
-      warnings.push(makeWarning("CANDIDATE_ANALYSIS_INVALID", "Pronunciation Analyzer का candidate result अमान्य है; मूल पाठ सुरक्षित रखा गया।", "warning"));
-      return fallbackResult(originalText, warnings, analysis);
-    }
-
-    const adapterDiagnostics = typeof adapter.getDiagnostics === "function" ? adapter.getDiagnostics() : null;
-    const tokens = tokenizeWithOffsets(originalText);
-    const tokenSet = new Set(tokens.map(token => token.normalized));
-    const blockedTerms = new Set();
-    if (isObject(adapterDiagnostics) && isObject(adapterDiagnostics.indexDiagnostics)) {
-      const groups = [
-        ...(Array.isArray(adapterDiagnostics.indexDiagnostics.pronunciationConflictGroups)
-          ? adapterDiagnostics.indexDiagnostics.pronunciationConflictGroups : []),
-        ...(Array.isArray(adapterDiagnostics.indexDiagnostics.pronunciationDuplicateGroups)
-          ? adapterDiagnostics.indexDiagnostics.pronunciationDuplicateGroups : [])
-      ];
-      for (const group of groups) {
-        if (isObject(group) && isNonEmptyString(group.term) && tokenSet.has(normalizeTextToken(group.term))) {
-          blockedTerms.add(normalizeTextToken(group.term));
-          warnings.push(makeWarning(
-            group.kind === "conflict" ? "LEXICON_PRONUNCIATION_CONFLICT" : "LEXICON_DUPLICATE_IDENTITY",
-            "इस शब्द की Lexicon Entries में duplicate या परस्पर-विरोधी उच्चारण मिले; इस शब्द पर परिवर्तन रोक दिया गया।",
-            "ambiguous",
-            { term: group.term, entryIds: group.entryIds || [] }
-          ));
-        }
-      }
-    }
-
-    if (candidateAnalysis.conflicts && candidateAnalysis.conflicts.length) {
-      warnings.push(makeWarning("CANDIDATE_MATCH_CONFLICT", "एक से अधिक Lexicon matches एक ही पाठ-क्षेत्र पर लागू हो रहे हैं; अस्पष्टता दूर होने तक कोई candidate परिवर्तन लागू नहीं होगा।", "ambiguous", {
-        conflicts: candidateAnalysis.conflicts
-      }));
-    }
-    if (candidateAnalysis.contextRequired && candidateAnalysis.contextRequired.length) {
-      warnings.push(makeWarning("EXPLICIT_SHAKHA_REQUIRED", "शाखा-विशिष्ट उच्चारण के लिए स्पष्ट Shakha Context आवश्यक है।", "ambiguous", {
-        entries: candidateAnalysis.contextRequired
-      }));
-    }
-    if (candidateAnalysis.rejected && candidateAnalysis.rejected.length) {
-      warnings.push(makeWarning("CANDIDATE_REJECTED", "एक या अधिक Pronunciation candidates की पहचान/Context अमान्य होने से उन्हें निष्क्रिय रखा गया।", "ambiguous", {
-        entries: candidateAnalysis.rejected
-      }));
-    }
-    if (candidateAnalysis.inactive && candidateAnalysis.inactive.length) {
-      warnings.push(makeWarning("CANDIDATE_INACTIVE", "एक या अधिक Pronunciation candidates सक्रिय समीक्षा/lookup स्थिति में नहीं हैं।", "warning", {
-        entries: candidateAnalysis.inactive
-      }));
-    }
-
-    const candidateById = new Map();
-    candidates.forEach(entry => {
-      if (isObject(entry) && isNonEmptyString(entry.id) && !candidateById.has(entry.id)) candidateById.set(entry.id, entry);
-    });
-
-    const eligibleMatches = [];
-    const matchedLexiconEntries = [];
-    for (const match of candidateAnalysis.matches) {
-      const entry = candidateById.get(match.id);
-      if (!entry) {
-        warnings.push(makeWarning("MATCHED_ENTRY_NOT_FOUND", "Analyzer का matched entry Adapter सूची में नहीं मिला।", "ambiguous", { entryId: match.id || null }));
-        continue;
-      }
-      if (blockedTerms.has(normalizeTextToken(entry.term))) continue;
-
-      const readiness = validateLexiconEntryForSpeech(entry, selectedVoiceProfile, request.allowExperimentalLexiconEntries === true);
-      if (!readiness.ready) {
-        warnings.push(makeWarning("LEXICON_ENTRY_NOT_COMPILER_READY", "Lexicon Entry की संरचना, स्पष्ट Speech Authorization, Native Speech Text या घोषित Voice प्रतिबंध अमान्य हैं; मूल शब्द सुरक्षित रखा गया।", "warning", {
-          entryId: entry.id,
-          reasons: readiness.reasons
-        }));
-        continue;
-      }
-      const normalizedMatch = {
-        ...match,
-        termStartUtf16Index: Number.isInteger(match.termStartUtf16Index)
-          ? match.termStartUtf16Index
-          : utf16OffsetFromCodePoint(originalText, match.termStartCodePointIndex),
-        termEndUtf16Index: Number.isInteger(match.termEndUtf16Index)
-          ? match.termEndUtf16Index
-          : utf16OffsetFromCodePoint(originalText, match.termEndCodePointIndex)
-      };
-      if (!contextMatches(entry, normalizedMatch, originalText, request)) {
-        warnings.push(makeWarning("LEXICON_CONTEXT_MISMATCH", "Exact Word, Context, Shakha या Patha का पूरा मिलान नहीं हुआ; संबंधित शब्द अपरिवर्तित रखा गया।", "ambiguous", {
-          entryId: entry.id,
-          term: entry.term
-        }));
-        continue;
-      }
-      if (!Number.isInteger(normalizedMatch.termStartUtf16Index) || !Number.isInteger(normalizedMatch.termEndUtf16Index) ||
-          normalizedMatch.termStartUtf16Index < 0 || normalizedMatch.termEndUtf16Index <= normalizedMatch.termStartUtf16Index ||
-          normalizedMatch.termEndUtf16Index > originalText.length) {
-        warnings.push(makeWarning("MATCH_OFFSETS_INVALID", "Analyzer ने सुरक्षित source offsets नहीं दिए; संबंधित परिवर्तन अस्वीकार किया गया।", "ambiguous", {
-          entryId: entry.id
-        }));
-        continue;
-      }
-      const sourceTerm = originalText.slice(normalizedMatch.termStartUtf16Index, normalizedMatch.termEndUtf16Index);
-      if (normalizeTextToken(sourceTerm) !== normalizeTextToken(entry.term)) {
-        warnings.push(makeWarning("SOURCE_TERM_MISMATCH", "Analyzer का exact source term Lexicon term से मेल नहीं खाता; परिवर्तन अस्वीकार किया गया।", "ambiguous", {
-          entryId: entry.id
-        }));
-        continue;
-      }
-
-      const ruleId = "lexicon:" + entry.id + ":" + normalizedMatch.termStartUtf16Index;
-      const record = {
-        entry,
-        match: normalizedMatch,
-        ruleId,
-        startUtf16: normalizedMatch.termStartUtf16Index,
-        endUtf16: normalizedMatch.termEndUtf16Index
-      };
-      eligibleMatches.push(record);
-      matchedLexiconEntries.push(deepFreeze({
-        id: entry.id,
-        term: entry.term,
-        matchType: entry.matchType,
-        source: entry.source,
-        documentSource: entry.documentSource,
-        documentVersion: entry.documentVersion,
-        voiceProfile: entry.voiceProfile,
-        sourceStartUtf16: record.startUtf16,
-        sourceEndUtf16: record.endUtf16,
-        applied: entry.nativeSpeechText.trim() !== sourceTerm
-      }));
-    }
-
-    if (candidateAnalysis.conflicts && candidateAnalysis.conflicts.length) {
-      eligibleMatches.length = 0;
-      matchedLexiconEntries.length = 0;
-    }
-
-    eligibleMatches.sort((left, right) => left.startUtf16 - right.startUtf16);
-    const nonOverlapping = [];
-    let previousEnd = -1;
-    for (const item of eligibleMatches) {
-      if (item.startUtf16 < previousEnd) {
-        warnings.push(makeWarning("OVERLAPPING_REPLACEMENT_BLOCKED", "परस्पर overlapping replacement रोक दिया गया।", "ambiguous", {
-          entryId: item.entry.id,
-          sourceStartUtf16: item.startUtf16
-        }));
-        continue;
-      }
-      previousEnd = item.endUtf16;
-      nonOverlapping.push(item);
-    }
-
-    const replacements = nonOverlapping.filter(item =>
-      item.entry.nativeSpeechText.trim() !== originalText.slice(item.startUtf16, item.endUtf16)
-    );
-    const mapped = buildSourceMap(originalText, replacements);
-    const appliedRules = replacements.map(item => deepFreeze({
-      ruleId: item.ruleId,
-      entryId: item.entry.id,
-      term: item.entry.term,
-      matchType: item.entry.matchType,
-      originalForm: originalText.slice(item.startUtf16, item.endUtf16),
-      nativeSpeechText: item.entry.nativeSpeechText.trim(),
-      source: item.entry.source,
-      documentSource: item.entry.documentSource,
-      documentVersion: item.entry.documentVersion,
-      voiceProfile: item.entry.voiceProfile,
-      sourceStartUtf16: item.startUtf16,
-      sourceEndUtf16: item.endUtf16
-    }));
-
-    if (!matchedLexiconEntries.length && !warnings.length) {
-      warnings.push(makeWarning("NO_APPLICABLE_PRONUNCIATION_RULE", "इस पाठ के लिए कोई लागू और स्पष्ट रूप से अधिकृत Pronunciation Rule नहीं मिला; Native TTS Fallback लागू है।", "warning"));
-    }
-    if (!matchedLexiconEntries.length && candidateAnalysis.matches.length) {
-      warnings.push(makeWarning("ALL_MATCHES_REJECTED", "सभी matched entries Compiler की संरचनात्मक, Authorization, Native Speech Text या declared-Voice जाँच में अस्वीकृत हुईं; मूल पाठ सुरक्षित है।", "warning"));
-    }
-
-    const ambiguous = warnings.some(item => item.severity === "ambiguous");
-    const confidence = ambiguous ? "ambiguous" : (matchedLexiconEntries.length ? "verified" : "fallback");
-    const compiled = deepFreeze({
-      originalText,
-      speechText: mapped.speechText,
-      modified: mapped.speechText !== originalText,
-      confidence,
-      matchedLexiconEntries,
-      appliedRules,
-      warnings,
-      sourceMap: mapped.sourceMap,
-      compilerVersion: SANSKRIT_PRONUNCIATION_COMPILER_VERSION,
-      improvementId: SWR_TTS_COMPILER_IMPROVEMENT_ID,
-      analysisSummary: {
-        originalTextPreserved: analysis.originalTextPreserved,
-        orthographicUnitCount: analysis.phoneticStructure.orthographicUnits.length,
-        phonemeSequenceInferredByAnalyzer: false,
-        lexiconPhoneticsRequired: false,
-        speechApplicationRequiresExplicitAuthorization: true,
-        sourceEvidenceReviewRequiredForSpeech: false
-      }
-    });
-
-    const validation = validateCompiledSpeech(compiled);
-    if (!validation.valid) {
-      return fallbackResult(originalText, [
-        ...warnings,
-        makeWarning("COMPILED_OUTPUT_VALIDATION_FAILED", "अंतिम Speech Text या Source Mapping validation विफल हुई; मूल पाठ वापस किया गया।", "warning", {
-          errors: validation.errors
-        })
-      ], analysis);
-    }
-    return compiled;
-  } catch (error) {
-    return fallbackResult(originalText, [
-      ...warnings,
-      makeWarning(
-        error && error.code ? error.code : "COMPILER_INTERNAL_ERROR",
-        error && error.message ? error.message : "Compiler त्रुटि हुई; मूल पाठ सुरक्षित रखा गया।",
-        "warning"
-      )
-    ]);
-  }
+  return fallbackResult(originalText, warnings);
 }
 
 function getCompilerDiagnostics(compiledSpeech = null) {
@@ -2930,24 +2556,24 @@ function getCompilerDiagnostics(compiledSpeech = null) {
     version: SANSKRIT_PRONUNCIATION_COMPILER_VERSION,
     improvementId: SWR_TTS_COMPILER_IMPROVEMENT_ID,
     analyzer: "vedic-sanskrit-pronunciation",
-    adapterContract: "getPronunciationEntries(text, options)",
-    confidenceStates: ["verified", "fallback", "ambiguous"],
+    adapterContract: "read-only-diagnostics-no-speech-transform",
+    confidenceStates: ["fallback", "ambiguous"],
     policy: {
-      originalTextPreservedOnError: true,
-      onlyReviewedEntries: false,
-      primarySourceRequired: false,
-      verifiedPhoneticStructureRequired: false,
-      testedNativeVoiceRequired: false,
-      explicitSpeechAuthorizationRequired: true,
-      nonEmptyNativeSpeechTextRequired: true,
-      declaredVoiceRestrictionsEnforced: true,
-      invalidPhoneticMetadataRejected: true,
-      exactAndContextualMatchingOnly: true,
-      guidanceParagraphToSpeech: false,
-      ipaToNativeSpeech: false,
-      preservePunctuation: true,
-      preserveWordBoundaries: true,
-      preserveUnmatchedConjuncts: true,
+      sourceTextImmutable: true,
+      exactCodePointSequenceRequired: true,
+      speechTextMustEqualOriginalText: true,
+      transformedSpeechTextAllowed: false,
+      wordSplittingAllowed: false,
+      phoneticSpellingSubstitutionAllowed: false,
+      punctuationOrDiacriticChangeAllowed: false,
+      unicodeNormalizationAllowed: false,
+      hiddenAlternativeSpeechTextAllowed: false,
+      pronunciationAnalysisReadOnly: true,
+      g2pMayProduceSpeechText: false,
+      ipaMayProduceSpeechText: false,
+      lexiconMayModifySpeechText: false,
+      knowledgeAdapterMayModifySpeechText: false,
+      nativeSpeechAuthorizationByLexicon: false,
       networkAccess: false,
       indexedDbAccess: false,
       domAccess: false,
@@ -3050,315 +2676,176 @@ function createFixtureAdapter(entries) {
 function selfTest() {
   const checks = [];
   const check = (id, passed) => checks.push(Object.freeze({ id, passed: Boolean(passed) }));
-  const voice = {
-    name: "Test Female",
-    voiceURI: "test://hi-IN/female",
-    lang: "hi-IN",
-    localService: true
-  };
-  const voiceProfile = { engine: NATIVE_TTS_ENGINE, platform: "Android Chrome" };
-  const compile = (text, entries, extra = {}) => compileSanskritSpeech({
+  const samples = [
+    "ॐ नमः शिवाय",
+    "भुजङ्गतुङ्गमालिकाम्",
+    "भुजङ्ग तुङ्ग मालिकाम्",
+    "गलेऽवलम्ब्य लम्बितां भुजङ्गतुङ्गमालिकाम्।",
+    "जटाटवीगलज्जलप्रवाहपावितस्थले",
+    "नमः शिवाय॥",
+    "अग्निः",
+    "अञ्जलिं",
+    "भजेऽहं",
+    "अँ",
+    "अ॑ग्निमीळे",
+    "अ॒ग्निमीळे",
+    "अ३",
+    "क्‍ष",
+    "क्ष",
+    "ज्ञ",
+    "त्र्यम्बकं यजामहे",
+    "ॐ",
+    "।",
+    "॥१७॥",
+    "शिवः शिवम्",
+    "डमड्डमड्डमड्डमन्निनादवड्डमर्वयं",
+    "धगद्धगद्धगज्ज्वलल्ललाटपट्टपावके",
+    "भुजङ्गराजमालया",
+    "स्फुरद्दिगन्तसन्ततिप्रमोदमानमानसे",
+    "ललाटचत्वरज्वलद्धनञ्जयस्फुलिङ्गभा",
+    "प्रचण्डताण्डवं",
+    "विमुक्तदुर्मतिः",
+    "तृणारविन्दचक्षुषोः",
+    "पूजावसानसमये दशवक्त्रगीतं",
+    "ॐ नमः शिवाय\nभुजङ्गतुङ्गमालिकाम्",
+    "  ॐ नमः शिवाय  ",
+    "\tभुजङ्गतुङ्गमालिकाम्\t",
+    "",
+    "   ",
+    "नमः।शिवाय॥",
+    "अवग्रहऽरूपम्",
+    "चन्द्रबिन्दुँ",
+    "नासिक्यँ",
+    "शिव-शिव",
+    "शिव, शिव!",
+    "शिवः॥१॥",
+    "अग्नि\u200bः",
+    "ॐ\uFE0F",
+    "नमः शिवाय॥१२॥",
+    "शिवाय । नमः",
+    "भुजङ्गतुङ्गमालिकाम् ॥१॥",
+    "नमः शिवाय\r\nॐ",
+    "शिवाय\tनमः",
+    "ॐ । नमः ॥",
+    "क़",
+    "अ + आ",
+    "शिवः? (ॐ)",
+    "अ॑ग्निः॒",
+    "ऋग्वेदः"
+  ];
+  const compile = text => compileSanskritSpeech({
     originalText: text,
-    adapter: createFixtureAdapter(entries),
-    voice,
-    voiceProfile,
+    adapter: createFixtureAdapter([fixtureEntry({ nativeSpeechText: "बदला हुआ पाठ" })]),
+    voice: {
+      name: "Test Female",
+      voiceURI: "test://hi-IN/female",
+      lang: "hi-IN",
+      localService: true
+    },
+    voiceProfile: { engine: NATIVE_TTS_ENGINE, platform: "Android Chrome" },
     allowExperimentalLexiconEntries: true,
-    allowExperimentalCompatibilityTrial: true,
-    ...extra
+    allowExperimentalCompatibilityTrial: true
   });
+  const target = "भुजङ्गतुङ्गमालिकाम्";
+  const result = compile(target);
 
-  try {
-    const exact = compile("ॐ अग्निः, नमः!", [fixtureEntry()]);
-    check("exact-word-replacement", exact.speechText === "ॐ अग्नि, नमः!" && exact.modified);
-    check("punctuation-preserved", exact.speechText.endsWith(", नमः!") && exact.sourceMap.some(segment => segment.kind === "copy" && segment.sourceText.includes(", नमः!")));
-    check("reviewed-entry-confidence", exact.confidence === "verified");
-    check("source-provenance-retained", exact.appliedRules.length === 1 && exact.appliedRules[0].source.primarySourceVerified === true && exact.appliedRules[0].documentVersion === "1.0.1");
-    check("source-map-valid", validateCompiledSpeech(exact).valid);
+  check("policy-declares-immutable-source", getCompilerDiagnostics().policy.sourceTextImmutable === true);
+  check("policy-requires-exact-codepoints", getCompilerDiagnostics().policy.exactCodePointSequenceRequired === true);
+  check("policy-speech-equals-original", getCompilerDiagnostics().policy.speechTextMustEqualOriginalText === true);
+  check("policy-disallows-word-splitting", getCompilerDiagnostics().policy.wordSplittingAllowed === false);
+  check("policy-disallows-phonetic-substitution", getCompilerDiagnostics().policy.phoneticSpellingSubstitutionAllowed === false);
+  check("policy-disallows-unicode-normalization", getCompilerDiagnostics().policy.unicodeNormalizationAllowed === false);
+  check("policy-disallows-punctuation-and-diacritic-change", getCompilerDiagnostics().policy.punctuationOrDiacriticChangeAllowed === false);
+  check("policy-disallows-hidden-speech-alternative", getCompilerDiagnostics().policy.hiddenAlternativeSpeechTextAllowed === false);
+  check("G2P-and-IPA-read-only", getCompilerDiagnostics().policy.g2pMayProduceSpeechText === false &&
+    getCompilerDiagnostics().policy.ipaMayProduceSpeechText === false);
+  check("lexicon-and-adapter-read-only", getCompilerDiagnostics().policy.lexiconMayModifySpeechText === false &&
+    getCompilerDiagnostics().policy.knowledgeAdapterMayModifySpeechText === false);
+  check("verified-confidence-not-claimed", !CONFIDENCE_STATES.has("verified"));
+  check("source-and-speech-identical", result.originalText === target && result.speechText === target);
+  check("compound-never-split", !result.speechText.includes("भुजङ्ग तुङ्ग"));
+  check("modified-false", result.modified === false);
+  check("no-applied-rules", result.appliedRules.length === 0);
+  check("no-lexicon-matches", result.matchedLexiconEntries.length === 0);
+  check("immutable-policy-warning", result.warnings.some(item => item.code === "SACRED_SOURCE_TEXT_IMMUTABLE"));
+  check("shared-validator-accepts-original", validateCompiledSpeech(result).valid);
+  check("source-map-copy-only", result.sourceMap.every(segment => segment.kind === "copy"));
+  check("source-map-reconstructs-original", result.sourceMap.map(segment => segment.sourceText).join("") === target &&
+    result.sourceMap.map(segment => segment.outputText).join("") === target);
+  check("source-map-covers-entire-source", result.sourceMap.reduce((sum, segment) =>
+    sum + segment.sourceEndUtf16 - segment.sourceStartUtf16, 0) === target.length);
+  check("no-replacement-segments", !result.sourceMap.some(segment => segment.kind === "replace"));
+  check("all-source-fixtures-remain-exact", samples.every(text => compile(text).speechText === text));
+  check("all-source-fixtures-remain-unmodified", samples.every(text => compile(text).modified === false));
+  check("all-source-fixtures-have-no-rules", samples.every(text => compile(text).appliedRules.length === 0));
+  check("all-fixtures-validate", samples.every(text => validateCompiledSpeech(compile(text)).valid));
+  check("visarga-preserved", compile("नमः शिवाय").speechText === "नमः शिवाय");
+  check("anusvara-preserved", compile("शिवं नमामि").speechText === "शिवं नमामि");
+  check("avagraha-preserved", compile("भजेऽहं").speechText === "भजेऽहं");
+  check("vedic-accent-preserved", compile("अ॑ग्निमीळे").speechText === "अ॑ग्निमीळे");
+  check("pluta-preserved", compile("अ३").speechText === "अ३");
+  check("danda-preserved", compile(target + "।").speechText === target + "।");
+  check("outer-whitespace-preserved", compile("  ॐ नमः शिवाय  ").speechText === "  ॐ नमः शिवाय  ");
+  check("linebreak-preserved", compile("ॐ नमः शिवाय\n" + target).speechText === "ॐ नमः शिवाय\n" + target);
+  check("zero-width-mark-preserved", compile("अग्नि\u200bः").speechText === "अग्नि\u200bः");
+  check("variation-selector-preserved", compile("ॐ\uFE0F").speechText === "ॐ\uFE0F");
+  check("validator-rejects-space-insertion", !validateCompiledSpeech({
+    ...result, speechText: "भुजङ्ग तुङ्गमालिकाम्", modified: true
+  }).valid);
+  check("validator-rejects-letter-deletion", !validateCompiledSpeech({
+    ...result, speechText: "भुजङ्गतुङ्गमालिकाम", modified: true
+  }).valid);
+  check("validator-rejects-matra-substitution", !validateCompiledSpeech({
+    ...result, speechText: "भुजङ्गतुङ्गमालिकाम्ा", modified: true
+  }).valid);
+  check("validator-rejects-visarga-substitution", !validateCompiledSpeech({
+    ...result, speechText: "भुजङ्गतुङ्गमालिका:", modified: true
+  }).valid);
+  check("validator-rejects-avagraha-substitution", !validateCompiledSpeech({
+    ...result, speechText: "भुजङ्गतुङ्गमालिकाऽम्", modified: true
+  }).valid);
+  check("validator-rejects-punctuation-change", !validateCompiledSpeech({
+    ...result, speechText: target + "!", modified: true
+  }).valid);
+  check("validator-rejects-zero-width-insertion", !validateCompiledSpeech({
+    ...result, speechText: "भुजङ्ग\u200bतुङ्गमालिकाम्", modified: true
+  }).valid);
+  check("validator-rejects-unicode-normalization", !validateCompiledSpeech({
+    ...result, speechText: target.normalize("NFD"), modified: true
+  }).valid);
+  check("validator-rejects-modified-flag", !validateCompiledSpeech({ ...result, modified: true }).valid);
+  check("validator-rejects-rule-metadata", !validateCompiledSpeech({
+    ...result, appliedRules: [{ ruleId: "unauthorized" }]
+  }).valid);
+  check("empty-string-is-preserved", compile("").speechText === "");
+  check("oversize-source-is-preserved", (() => {
+    const large = "शिव".repeat(MAX_TEXT_LENGTH + 10);
+    const compiled = compile(large);
+    return compiled.speechText === large && compiled.modified === false;
+  })());
+  check("result-is-frozen", Object.isFrozen(result) && Object.isFrozen(result.warnings) && Object.isFrozen(result.sourceMap));
 
-    const substring = compile("भुजङ्गतुङ्ग", [fixtureEntry({ term: "भुजङ्ग", nativeSpeechText: "भुजङ्गः" })]);
-    check("exact-token-does-not-match-substring", substring.speechText === "भुजङ्गतुङ्ग" && !substring.modified);
-    const targetInput = "गलेऽवलम्ब्य लम्बितां भुजङ्गतुङ्गमालिकाम्।";
-    const target = compile(targetInput, [], { allowExperimentalCompatibilityTrial: false });
-    check("shiva-tandava-full-bhujanga-tunga-malika-chunked",
-      target.speechText === "गलेऽवलम्ब्य लम्बितां भुजङ्ग तुङ्ग मालिकाम्।" &&
-      target.modified && target.confidence === "orthographic-boundary-only");
-    check("shiva-tandava-target-source-safe",
-      target.originalText === targetInput &&
-      target.appliedRules.length === 1 &&
-      target.appliedRules[0].ruleType === "orthographic-recitation-boundary" &&
-      target.speechText.replace(/\s+/gu, "") === targetInput.replace(/\s+/gu, "") &&
-      validateCompiledSpeech(target).valid);
-    const near = compile("अभुजङ्गतुङ्गमालिकाम्", [], { allowExperimentalCompatibilityTrial: false });
-    check("shiva-tandava-target-exact-token-only",
-      near.speechText === "अभुजङ्गतुङ्गमालिकाम्" && !near.modified);
-    const suffix = compile("तुङ्गमालिकाम्", [], { allowExperimentalCompatibilityTrial: false });
-    check("shiva-tandava-existing-suffix-chunk",
-      suffix.speechText === "तुङ्ग मालिकाम्" &&
-      suffix.confidence === "orthographic-boundary-only" &&
-      validateCompiledSpeech(suffix).valid);
-
-
-    const unreviewedDirectEntry = fixtureEntry({
-      reviewStatus: "needs-review",
-      source: {
-        type: "existing-knowledge-document",
-        documentId: "secondary-reference",
-        documentVersion: "1.0.0",
-        entryId: "unreviewed-agni",
-        reportedReference: null,
-        primarySourceVerified: false,
-        sourceReviewStatus: "needs-review",
-        primarySource: null
-      },
-      phoneticStructure: { status: "pending-review", orthographicUnits: [], phonemeSequence: [] },
-      phonemeReference: { system: "IPA", value: null, status: "pending-review", source: null },
-      voiceLocales: [],
-      voiceProfile: {
-        engine: NATIVE_TTS_ENGINE,
-        platform: "Android Chrome",
-        voiceName: null,
-        voiceURI: null,
-        locale: null,
-        testStatus: "not-tested",
-        testEvidence: null
-      },
-      speechApplication: { enabled: true, status: "enabled-awaiting-native-speech-text" }
-    });
-    const unreviewed = compile("अग्निः", [unreviewedDirectEntry], { allowExperimentalLexiconEntries: false });
-    check("unreviewed-unverified-unprofiled-entry-is-blocked", unreviewed.speechText === "अग्निः" && !unreviewed.modified);
-    check("unreviewed-entry-emits-review-warning", unreviewed.warnings.some(item =>
-      item.code === "LEXICON_ENTRY_NOT_COMPILER_READY" &&
-      item.details && item.details.reasons.includes("primary-source-or-review-not-verified")));
-    check("explicit-authorization-diagnostics", getCompilerDiagnostics(unreviewed).policy.onlyReviewedEntries === false &&
-      getCompilerDiagnostics(unreviewed).policy.primarySourceRequired === false &&
-      getCompilerDiagnostics(unreviewed).policy.explicitSpeechAuthorizationRequired === true);
-
-    const underscoreLocale = compile("अग्निः", [fixtureEntry()], {
-      voice: { ...voice, lang: "hi_IN" },
-      voiceProfile: {
-        ...voiceProfile,
-        rawLocale: "hi_IN",
-        locale: "hi-IN",
-        normalizedLocale: "hi-IN"
-      }
-    });
-    check("underscore-native-locale-normalized-to-bcp47", underscoreLocale.speechText === "अग्नि" &&
-      underscoreLocale.modified && !underscoreLocale.warnings.some(item => item.code === "NATIVE_VOICE_PROFILE_INCOMPLETE"));
-
-    const normalizedLocaleMismatch = compile("अग्निः", [fixtureEntry()], {
-      voice: { ...voice, lang: "hi_IN" },
-      voiceProfile: { ...voiceProfile, normalizedLocale: "en-US", locale: "en-US" }
-    });
-    check("normalized-locale-mismatch-safe-fallback", normalizedLocaleMismatch.speechText === "अग्निः" &&
-      normalizedLocaleMismatch.warnings.some(item => item.code === "SELECTED_VOICE_PROFILE_MISMATCH"));
-
-    const unverifiedPlatform = compile("अग्निः", [fixtureEntry()], {
-      voice: { ...voice, lang: "hi_IN" },
-      voiceProfile: {
-        engine: NATIVE_TTS_ENGINE,
-        platform: "",
-        rawLocale: "hi_IN",
-        locale: "hi-IN",
-        normalizedLocale: "hi-IN",
-        runtimeBrowser: "Chrome"
-      }
-    });
-    check("unverified-platform-does-not-authorize-platform-specific-lexicon", unverifiedPlatform.speechText === "अग्निः" &&
-      !unverifiedPlatform.modified &&
-      unverifiedPlatform.warnings.some(item => item.code === "NATIVE_VOICE_PLATFORM_UNVERIFIED") &&
-      unverifiedPlatform.warnings.some(item => item.details && Array.isArray(item.details.reasons) &&
-        item.details.reasons.includes("voice-platform-unverified")));
-
-    const unsupportedVoice = compile("अग्निः", [fixtureEntry()], { voice: null });
-    check("missing-voice-safe-fallback", unsupportedVoice.speechText === "अग्निः" && unsupportedVoice.warnings.some(item => item.code === "NATIVE_VOICE_MISSING"));
-
-    const voiceMismatch = compile("अग्निः", [fixtureEntry({ voiceProfile: { ...fixtureEntry().voiceProfile, voiceURI: "test://another-voice" } })]);
-    check("voice-profile-mismatch-rejected", voiceMismatch.speechText === "अग्निः" && !voiceMismatch.modified);
-
-    const contextualEntry = fixtureEntry({
-      id: "sadashivam-context",
-      term: "सदाशिवं",
-      matchType: "contextual-exact",
-      nativeSpeechText: "सदाशिवम्",
-      context: {
-        scope: "general",
-        shakha: null,
-        patha: null,
-        requiredSequence: ["सदाशिवं", "भजे"],
-        precedingWords: [],
-        followingWords: [],
-        notes: "contextual self-test"
-      }
-    });
-    const contextual = compile("सदाशिवं भजे", [contextualEntry]);
-    check("contextual-sequence-replaces-term-only", contextual.speechText === "सदाशिवम् भजे" && contextual.modified);
-
-    const wrongContext = compile("सदाशिवं नमः", [contextualEntry]);
-    check("contextual-mismatch-fallback", wrongContext.speechText === "सदाशिवं नमः" && !wrongContext.modified);
-
-    const branchEntry = fixtureEntry({
-      id: "shakha-entry",
-      scope: "shakha-specific",
-      context: {
-        scope: "shakha-specific",
-        shakha: "shaakala",
-        patha: null,
-        requiredSequence: null,
-        precedingWords: [],
-        followingWords: [],
-        notes: "branch self-test"
-      }
-    });
-    const missingShakha = compile("अग्निः", [branchEntry]);
-    check("shakha-requires-explicit-context", missingShakha.speechText === "अग्निः" && !missingShakha.modified);
-    const selectedShakha = compile("अग्निः", [branchEntry], { shakha: "rigveda-shakala" });
-    check("shakha-alias-matches-explicitly", selectedShakha.speechText === "अग्नि" && selectedShakha.modified);
-
-    const conflict = compile("अग्निः", [
-      fixtureEntry(),
-      fixtureEntry({ id: "agni-alternative", nativeSpeechText: "अग्निः" })
-    ]);
-    check("ambiguous-overlap-blocked", conflict.speechText === "अग्निः" && !conflict.modified && conflict.confidence === "ambiguous");
-
-    const invalidAnalysis = compile("अग्निः", [fixtureEntry()], {
-      analysis: { originalText: "भिन्न", originalTextPreserved: true, phoneticStructure: { originalText: "भिन्न", orthographicUnits: [] } }
-    });
-    check("analysis-source-mismatch-fallback", invalidAnalysis.speechText === "अग्निः" && !invalidAnalysis.modified);
-
-    const ipaResult = compile("अग्निः", [fixtureEntry({ ipa: "ˈɐɡ.nɪ", nativeSpeechText: "अग्नि" })]);
-    check("ipa-is-not-native-speech-output", ipaResult.speechText === "अग्नि" && ipaResult.speechText !== "ˈɐɡ.nɪ");
-
-    const malformedSource = compile("अग्निः", [fixtureEntry({ source: null })]);
-    check("missing-source-metadata-rejected", malformedSource.speechText === "अग्निः" && !malformedSource.modified);
-
-    const missingSpeechText = compile("अग्निः", [fixtureEntry({ nativeSpeechText: null })]);
-    check("missing-native-speech-text-rejected", missingSpeechText.speechText === "अग्निः" && !missingSpeechText.modified);
-
-    const invalidPhonetics = compile("अग्निः", [fixtureEntry({
-      phoneticStructure: { status: "invalid", orthographicUnits: [], phonemeSequence: [] }
-    })]);
-    check("explicitly-invalid-phonetics-rejected", invalidPhonetics.speechText === "अग्निः" && !invalidPhonetics.modified);
-
-    const unauthorizedSpeech = compile("अग्निः", [fixtureEntry({ speechApplication: { enabled: false } })]);
-    check("speech-application-authorization-required", unauthorizedSpeech.speechText === "अग्निः" && !unauthorizedSpeech.modified);
-
-    const outputCorruption = validateCompiledSpeech({
-      ...exact,
-      sourceMap: [{ kind: "replace", sourceStartUtf16: 0, sourceEndUtf16: 1, outputStartUtf16: 0, outputEndUtf16: 1,
-        sourceText: "X", outputText: "Y" }]
-    });
-    check("invalid-source-map-rejected", outputCorruption.valid === false);
-
-    const identity = compile("अग्निः", [fixtureEntry({ nativeSpeechText: "अग्निः" })]);
-    check("identity-reading-preserves-original", identity.speechText === "अग्निः" && !identity.modified && identity.confidence === "verified");
-
-    const noLexicon = compile("अग्निः", []);
-    check("missing-lexicon-fallback", noLexicon.speechText === "अग्निः" && noLexicon.confidence === "fallback");
-
-    const exactUserWords = compile("भुजङ्ग, भजेऽहं", [
-      fixtureEntry({ id: "inactive-bhujanga", term: "भुजङ्ग", nativeSpeechText: null,
-        voiceProfile: { ...fixtureEntry().voiceProfile, platform: "Android Chrome" } })
-    ]);
-    check("reported-bhujanga-bhajeham-forms-applied-before-inactive-lexicon",
-      exactUserWords.speechText === "भुजन्ग, भजेहम्" &&
-      exactUserWords.appliedRules.length === 2 &&
-      exactUserWords.appliedRules[0].originalForm === "भुजङ्ग" &&
-      exactUserWords.appliedRules[1].originalForm === "भजेऽहं");
-    check("reported-bhujanga-bhajeham-source-map-valid",
-      exactUserWords.originalText === "भुजङ्ग, भजेऽहं" &&
-      validateCompiledSpeech(exactUserWords).valid &&
-      exactUserWords.appliedRules.every(rule => rule.source.primarySourceVerified === false &&
-        rule.voiceProfile.testStatus === "not-tested"));
-    const phoneticBhujanga = compile("भुजङ्ग", []);
-    check("bhujanga-phonetic-hint-uses-halant-na",
-      phoneticBhujanga.speechText === "भुजन्ग" &&
-      phoneticBhujanga.appliedRules.length === 1 &&
-      validateCompiledSpeech(phoneticBhujanga).valid);
-    const phoneticBhujangaLong = compile("भुजङ्गा", []);
-    check("bhujanga-long-form-phonetic-hint-uses-halant-na",
-      phoneticBhujangaLong.speechText === "भुजन्गा" &&
-      phoneticBhujangaLong.appliedRules.length === 1 &&
-      validateCompiledSpeech(phoneticBhujangaLong).valid);
-    const avagrahaOnly = compile("भजेऽहं", []);
-    check("avagraha-word-exact-match", avagrahaOnly.speechText === "भजेहम्" &&
-      avagrahaOnly.appliedRules.length === 1);
-    const rudrashtakaAvagrahaVariants = compile("भजेअहम् नतोअहम् भजेअहं नतोअहं भजेऽहम् नतोऽहं", []);
-    check("rudrashtaka-avagraha-variants-native-hindi-speech",
-      rudrashtakaAvagrahaVariants.speechText === "भजेहम् नतोहम् भजेहम् नतोहम् भजेहम् नतोहम्" &&
-      rudrashtakaAvagrahaVariants.appliedRules.length === 6 &&
-      validateCompiledSpeech(rudrashtakaAvagrahaVariants).valid);
-    check("rudrashtaka-avagraha-variants-preserve-source-text",
-      rudrashtakaAvagrahaVariants.originalText === "भजेअहम् नतोअहम् भजेअहं नतोअहं भजेऽहम् नतोऽहं" &&
-      rudrashtakaAvagrahaVariants.appliedRules.every(rule => rule.source.primarySourceVerified === false &&
-        rule.voiceProfile.testStatus === "not-tested"));
-    const bhujangaSubstring = compile("भुजङ्गाधिप", []);
-    check("bhujanga-compatibility-does-not-rewrite-compound-substring",
-      bhujangaSubstring.speechText === "भुजङ्गाधिप" && !bhujangaSubstring.modified);
-
-    const compatibilityInput = "निर्वाणरूपं निजं निरीहं गोतीतमीशं भुजङ्गा भजेऽहं नतोऽहम्";
-    const compatibilityExpected = "निर्वाणरूपम् निजम् निरीहम् गोतीतमीशम् भुजन्गा भजेहम् नतोहम्";
-    const compatibility = compile(compatibilityInput, []);
-    check("hi-in-compatibility-exact-forms", compatibility.speechText === compatibilityExpected &&
-      compatibility.modified && compatibility.appliedRules.length === 7);
-    check("compatibility-preserves-original-and-source-map", compatibility.originalText === compatibilityInput &&
-      validateCompiledSpeech(compatibility).valid &&
-      compatibility.appliedRules.every(rule => rule.source.primarySourceVerified === false &&
-        rule.voiceProfile.testStatus === "not-tested"));
-    const compatibilityNearMatch = compile("निर्वाणरूपंकार", []);
-    check("compatibility-does-not-rewrite-substrings", compatibilityNearMatch.speechText === "निर्वाणरूपंकार" &&
-      !compatibilityNearMatch.modified);
-    const sanskritCompoundInput = "जटाटवीगलज्जलप्रवाहपावितस्थले";
-    const sanskritCompound = compile(sanskritCompoundInput, [], {
-      voice: { ...voice, lang: "sa-IN" }
-    });
-    check("sanskrit-local-voice-gets-compound-chunking",
-      sanskritCompound.speechText === "जटाटवी गलज्जल प्रवाह पावित स्थले" &&
-      sanskritCompound.modified &&
-      validateCompiledSpeech(sanskritCompound).valid);
-    const sanskritLocaleCompatibility = compile(compatibilityInput, [], {
-      voice: { ...voice, lang: "sa-IN" }
-    });
-    check("compatibility-is-limited-to-hi-in-voice", sanskritLocaleCompatibility.speechText === compatibilityInput &&
-      !sanskritLocaleCompatibility.modified);
-
-    const shivaCompoundInput = "जटाटवीगलज्जलप्रवाहपावितस्थले विलोलवीचिवल्लरीविराजमानमूर्धनि"; 
-    const shivaCompound = compile(shivaCompoundInput, []);
-    check("shiv-tandava-long-compounds-get-recitation-chunks",
-      shivaCompound.speechText === "जटाटवी गलज्जल प्रवाह पावित स्थले विलोल वीचि वल्लरी विराजमान मूर्धनि" &&
-      shivaCompound.appliedRules.length === 2);
-    check("shiv-tandava-chunking-preserves-original-text",
-      shivaCompound.originalText === shivaCompoundInput &&
-      shivaCompound.modified &&
-      validateCompiledSpeech(shivaCompound).valid &&
-      shivaCompound.appliedRules.every(rule =>
-        [...rule.originalForm].join("") === [...rule.nativeSpeechText.replace(/\s+/gu, "")].join("")));
-    const shivaDamaru = compile("डमड्डमड्डमड्डमन्निनादवड्डमर्वयं", []);
-    check("shiv-tandava-damaru-onomatopoeia-remains-unchanged",
-      shivaDamaru.speechText === "डमड्डमड्डमड्डमन्निनादवड्डमर्वयं" && !shivaDamaru.modified);
-    const finalAnusvara = compile("विनोदमद्भुतं प्रचण्डताण्डवं अञ्जलिं इमं उत्तमोत्तमं स्तवं", []);
-    check("shiv-tandava-final-anusvara-is-audible",
-      finalAnusvara.speechText === "विनोद मद्भुतम् प्रचण्डताण्डवम् अञ्जलिम् इमम् उत्तमोत्तमम् स्तवम्" &&
-      finalAnusvara.appliedRules.length === 6 &&
-      validateCompiledSpeech(finalAnusvara).valid);
-    check("diagnostics-contract", getCompilerDiagnostics(exact).outputValidation.valid === true);
-  } catch (_) {
-    check("self-test-unexpected-exception", false);
-  }
-
-  const failed = checks.filter(item => !item.passed);
-  return deepFreeze({
+  return Object.freeze({
     module: "sanskrit-pronunciation-compiler",
     improvementId: SWR_TTS_COMPILER_IMPROVEMENT_ID,
     version: SANSKRIT_PRONUNCIATION_COMPILER_VERSION,
-    status: failed.length ? "FAILED" : "PASSED",
+    status: checks.every(item => item.passed) ? "PASSED" : "FAILED",
     total: checks.length,
-    passed: checks.length - failed.length,
-    failed: failed.length,
-    checks
+    passed: checks.filter(item => item.passed).length,
+    failed: checks.filter(item => !item.passed).length,
+    checks: Object.freeze(checks)
   });
 }
 
-return Object.freeze({SANSKRIT_PRONUNCIATION_COMPILER_VERSION,SWR_TTS_COMPILER_IMPROVEMENT_ID,SanskritPronunciationCompilerError,validateCompiledSpeech,compileSanskritSpeech,getCompilerDiagnostics,selfTest});
+return Object.freeze({
+  SANSKRIT_PRONUNCIATION_COMPILER_VERSION,
+  SWR_TTS_COMPILER_IMPROVEMENT_ID,
+  SanskritPronunciationCompilerError,
+  validateCompiledSpeech,
+  compileSanskritSpeech,
+  getCompilerDiagnostics,
+  selfTest
+});
 })();
 
 /* ===== 4 · LOCAL NATIVE TTS ENGINE ===== */
@@ -3582,6 +3069,11 @@ function validateEngineCompilerOutput(compiled, originalText) {
   if (compiled.improvementId !== SWR_TTS_COMPILER_IMPROVEMENT_ID) errors.push("compiler-improvement-id-mismatch");
   if (compiled.originalText !== originalText) errors.push("compiler-original-text-mismatch");
   if (typeof compiled.speechText !== "string" || !compiled.speechText.trim()) errors.push("compiler-speech-text-empty");
+  if (compiled.speechText !== originalText || compiled.modified !== false) errors.push("SACRED_SOURCE_TEXT_MUTATION_BLOCKED");
+  if (!Array.isArray(compiled.appliedRules) || compiled.appliedRules.length !== 0) errors.push("SACRED_SOURCE_TEXT_RULE_APPLICATION_PROHIBITED");
+  if (Array.isArray(compiled.sourceMap) && compiled.sourceMap.some(segment => segment && segment.kind !== "copy")) {
+    errors.push("SACRED_SOURCE_TEXT_REPLACEMENT_SEGMENT_PROHIBITED");
+  }
   if (compiled.modified && (!Array.isArray(compiled.appliedRules) || compiled.appliedRules.length === 0)) {
     errors.push("modified-output-has-no-applied-rules");
   }
@@ -3764,6 +3256,12 @@ function createNativeBackend(host, resumeConfirmationTimeoutMs) {
 
   function attachUtterance(current, text, textOffset = 0) {
     const utterance = new Utterance(text);
+    if (typeof utterance.text !== "string" || utterance.text !== text) {
+      throw new TtsEngineError(
+        "SpeechSynthesisUtterance ने मूल पाठ अक्षरशः सुरक्षित नहीं रखा।",
+        "NATIVE_UTTERANCE_SOURCE_TEXT_MISMATCH"
+      );
+    }
     if (current.voice) utterance.voice = current.voice;
     utterance.lang = current.lang;
     utterance.rate = current.rate;
@@ -4139,6 +3637,20 @@ function selfTest() {
     const fallback = makeCompilerFallbackResult("अग्निः", "TEST_FALLBACK", "Self-test fallback.");
     return validateEngineCompilerOutput(fallback, "अग्निः").valid;
   })());
+  add("sacred-source-text-immutable", (() => {
+    const source = "भुजङ्गतुङ्गमालिकाम्";
+    const result = compileSanskritSpeech({ originalText: source });
+    return result.speechText === source && result.modified === false && result.appliedRules.length === 0;
+  })());
+  add("lexicon-transform-disabled", (() => {
+    const source = "अग्निः";
+    const result = compileSanskritSpeech({
+      originalText: source,
+      allowExperimentalLexiconEntries: true,
+      allowExperimentalCompatibilityTrial: true
+    });
+    return result.speechText === source && result.appliedRules.length === 0;
+  })());
   add("numeric-options-handle-coercion-errors", finiteNumber(Symbol("bad"), 1, 0, 2) === 1);
   add("event-detail-copy-is-deeply-frozen-and-cycle-safe", (() => {
     const sample = { nested: { value: 1 } }; sample.self = sample;
@@ -4323,7 +3835,9 @@ async function runIntegrationSelfTest() {
       const preparedVerse = engine.prepareSpeech(verse, { voice: localVoice, backendType: "native" });
       const preservesCharacters =
         preparedVerse.originalText === verse &&
-        preparedVerse.speechText.replace(/\s+/gu, "") === verse.replace(/\s+/gu, "") &&
+        preparedVerse.speechText === verse &&
+        preparedVerse.modified === false &&
+        preparedVerse.appliedRules.length === 0 &&
         preparedVerse.compilerValidation && preparedVerse.compilerValidation.valid === true;
       if (!preservesCharacters) stotraPreparedSafely = false;
       preparedStotraSpeech.push(preparedVerse.speechText);
@@ -4334,13 +3848,16 @@ async function runIntegrationSelfTest() {
     add("complete-shiva-tandava-17-verses-and-phalashruti-reach-native-tts",
       stotraPreparedSafely && stotraCapturedSpeech.length === 17 &&
       stotraCapturedSpeech.every((text, index) => text === preparedStotraSpeech[index]));
-    add("shiva-tandava-bhujanga-tunga-malikam-native-text-is-chunked",
+    add("shiva-tandava-bhujanga-tunga-malikam-native-text-is-not-chunked",
       stotraCapturedSpeech.length === 17 &&
-      stotraCapturedSpeech[0].includes("भुजङ्ग तुङ्ग मालिकाम्"));
+      stotraCapturedSpeech[0].includes("भुजङ्गतुङ्गमालिकाम्") &&
+      !stotraCapturedSpeech[0].includes("भुजङ्ग तुङ्ग मालिकाम्"));
     add("complete-shiva-tandava-source-characters-remain-unchanged",
       stotraPreparedSafely &&
-      shivaTandavaVerses.every((verse, index) =>
-        preparedStotraSpeech[index].replace(/\s+/gu, "") === verse.replace(/\s+/gu, "")));
+      shivaTandavaVerses.every((verse, index) => preparedStotraSpeech[index] === verse));
+    add("complete-shiva-tandava-native-backend-receives-exact-original-verses",
+      stotraCapturedSpeech.length === shivaTandavaVerses.length &&
+      shivaTandavaVerses.every((verse, index) => stotraCapturedSpeech[index] === verse));
 
 
     holdNextUtterance = true;
@@ -4828,6 +4345,15 @@ function createTtsEngine(options = {}) {
       voice: selectedNativeVoice,
       voiceProfile: nativeVoiceProfile
     });
+    if (preparedSpeech.originalText !== text || preparedSpeech.speechText !== text ||
+        preparedSpeech.modified !== false || !preparedSpeech.compilerValidation ||
+        preparedSpeech.compilerValidation.valid !== true ||
+        !Array.isArray(preparedSpeech.appliedRules) || preparedSpeech.appliedRules.length !== 0) {
+      throw new TtsEngineError(
+        "मूल मंत्र/स्तोत्र पाठ में परिवर्तन मिला। अक्षरशः मूल पाठ के बिना वाचन रोक दिया गया।",
+        "SACRED_SOURCE_TEXT_MUTATION_BLOCKED"
+      );
+    }
     const analysis = preparedSpeech.analysis || {};
     const knowledgeGuidance = preparedSpeech.knowledgeGuidance;
     const pronunciationSummary = Object.freeze({
@@ -4917,7 +4443,7 @@ function createTtsEngine(options = {}) {
     backendOptions.pronunciationAnalysis = Object.freeze({
       mode: "analysis-only",
       sourceText: text,
-      authorizedSpeechText: preparedSpeech.speechText,
+      authorizedSpeechText: text,
       g2p: preparedSpeech.g2pAnalysis,
       g2pDiagnostics: preparedSpeech.g2pDiagnostics
     });
@@ -4929,10 +4455,7 @@ function createTtsEngine(options = {}) {
     emit("speechstart", { backendId, text, pronunciation: pronunciationSummary });
     emit("statuschange", getStatus());
     try {
-      const result = await adapter.speak(
-        preparedSpeech.compilerValidation.valid ? preparedSpeech.speechText : text,
-        backendOptions
-      );
+      const result = await adapter.speak(text, backendOptions);
       if (token !== speechSequence) return Object.freeze({ status: "cancelled", backendId });
       activeSpeech = null;
       playback = "idle";
@@ -5292,12 +4815,9 @@ function createTtsEngine(options = {}) {
       ? compilerOutput.matchedLexiconEntries : Object.freeze([]);
     const fallbackRules = compilerValidation.valid && Array.isArray(compilerOutput.warnings)
       ? compilerOutput.warnings : Object.freeze([]);
-    const recitationBoundaryApplied = compilerValidation.valid &&
-      appliedRules.some(rule => rule && rule.ruleType === "orthographic-recitation-boundary");
-    const knowledgeAppliedToSpeech = compilerValidation.valid &&
-      speechText !== text && appliedRules.length > 0 && matchedLexiconEntries.length > 0;
-    const safeToTransform = compilerValidation.valid &&
-      speechText !== text && appliedRules.length > 0;
+    const recitationBoundaryApplied = false;
+    const knowledgeAppliedToSpeech = false;
+    const safeToTransform = false;
 
     let adapterDiagnostics = null;
     try {
@@ -5411,7 +4931,7 @@ function createTtsEngine(options = {}) {
       compilerVersion: SANSKRIT_PRONUNCIATION_COMPILER_VERSION,
       g2pVersion: SANSKRIT_G2P_ENGINE_VERSION,
       improvementId: SWR_TTS_ENGINE_IMPROVEMENT_ID,
-      integrationMode: "G2P phonemic analysis is passed to TTS adapters as metadata only; only separately authorized Compiler text can change the native speech string; original text is retained separately",
+      integrationMode: "G2P/IPA/Compiler are read-only diagnostics; exact original source string is sent to Native TTS; speech-text transformation is prohibited",
       coverage,
       selfTest: Object.freeze({ status: selfTest.status, total: selfTest.total, passed: selfTest.passed, failed: selfTest.failed }),
       compilerSelfTest: Object.freeze({
@@ -5771,7 +5291,7 @@ export async function mountIndexTts(options = {}) {
       status("वाचन शुरू होने की प्रक्रिया पहले से चल रही है।", true);
       return;
     }
-    const lines = ui.input.value.split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
+    const lines = ui.input.value.split(/\r?\n/u).filter(line => line.trim().length > 0);
     if (!lines.length) {
       status("पहले मंत्र / श्लोक लिखें।", true);
       ui.input.focus();
