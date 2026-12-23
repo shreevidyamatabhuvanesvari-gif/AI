@@ -9,8 +9,8 @@
  * Source lineage: audited Swar-Sadhika modules; adapted to one ES module.
  * No external AI API, model download, remote inference or mandatory backend.
  * The optional Nano Server Knowledge Adapter is intentionally not auto-loaded.
- * Without an explicit adapter, only bundled compiler rules may transform speech text;
- * original display text is always preserved.
+ * The compiler and displayed source remain immutable. Native TTS receives a separately
+ * validated audio-only Sanskrit reading form with source-index mapping; no remote service is used.
  */
 /* ===== 1 · VEDIC PRONUNCIATION KNOWLEDGE BASE ===== */
 const Vedic = (() => {
@@ -3094,6 +3094,70 @@ function validateEngineCompilerOutput(compiled, originalText) {
   return Object.freeze({ valid: errors.length === 0, errors: Object.freeze(errors) });
 }
 
+
+const NATIVE_SANSKRIT_SPEECH_PLAN_VERSION = "1.0.0";
+const NATIVE_SANSKRIT_SPEECH_PATTERN = /(॥\s*[०-९0-9]+\s*॥)|विनोदमद्भुतं|भुजङ्ग/gu;
+function buildNativeSanskritSpeechPlan(sourceText, options = {}) {
+  if(typeof sourceText!=="string")throw new TtsEngineError("Native Sanskrit speech plan के लिए sourceText string आवश्यक है।","INVALID_NATIVE_SPEECH_SOURCE");
+  const settings=options&&typeof options==="object"&&!Array.isArray(options)?options:{};
+  const backendType=String(settings.backendType||"native"),enabled=backendType==="native"&&settings.enabled!==false;
+  const sourceIndexMap=[],counts=new Map();let sourceCursor=0,nativeSpeechText="";
+  const append=(value,mapIndex)=>{if(!value)return;nativeSpeechText+=value;for(let i=0;i<value.length;i++)sourceIndexMap.push(mapIndex(i));};
+  const appendSource=(start,end)=>append(sourceText.slice(start,end),i=>start+i);
+  const count=id=>counts.set(id,(counts.get(id)||0)+1);
+  if(enabled){
+    NATIVE_SANSKRIT_SPEECH_PATTERN.lastIndex=0;let match;
+    while((match=NATIVE_SANSKRIT_SPEECH_PATTERN.exec(sourceText))!==null){
+      const start=match.index,matchedText=match[0];appendSource(sourceCursor,start);
+      if(matchedText.startsWith("॥")){append("।",()=>start);count("omit-editorial-verse-number");}
+      else if(matchedText==="विनोदमद्भुतं"){
+        const prefix=matchedText.slice(0,-1);append(prefix,i=>start+i);
+        append("म्",()=>start+matchedText.length-1);count("vinodamadbhutam-anusvara-realization");
+      }else if(matchedText==="भुजङ्ग"){
+        const firstAkshara="भु";append(firstAkshara,i=>start+i);
+        append(" ",()=>start+firstAkshara.length);
+        append(matchedText.slice(firstAkshara.length),i=>start+firstAkshara.length+i);
+        count("bhujanga-ja-akshara-boundary");
+      }
+      sourceCursor=start+matchedText.length;
+    }
+    NATIVE_SANSKRIT_SPEECH_PATTERN.lastIndex=0;
+  }
+  appendSource(sourceCursor,sourceText.length);sourceIndexMap.push(sourceText.length);
+  const appliedRules=Array.from(counts,([ruleId,countValue])=>Object.freeze({ruleId,count:countValue}));
+  const result=Object.freeze({version:NATIVE_SANSKRIT_SPEECH_PLAN_VERSION,sourceText,nativeSpeechText,
+    modified:nativeSpeechText!==sourceText,enabled,backendType,appliedRules:Object.freeze(appliedRules),
+    sourceIndexMap:Object.freeze(sourceIndexMap)});
+  const validation=validateNativeSanskritSpeechPlan(result,sourceText);
+  if(!validation.valid)throw new TtsEngineError("Native Sanskrit speech plan का source-map validation विफल हुआ।",
+    "NATIVE_SPEECH_PLAN_INVALID",{errors:validation.errors});
+  return result;
+}
+function validateNativeSanskritSpeechPlan(plan,sourceText){
+  const errors=[];
+  if(!plan||typeof plan!=="object"||Array.isArray(plan))return Object.freeze({valid:false,errors:Object.freeze(["speech-plan-must-be-an-object"])});
+  if(plan.version!==NATIVE_SANSKRIT_SPEECH_PLAN_VERSION)errors.push("speech-plan-version-mismatch");
+  if(plan.sourceText!==sourceText)errors.push("speech-plan-source-text-mismatch");
+  if(typeof plan.nativeSpeechText!=="string")errors.push("native-speech-text-must-be-a-string");
+  if(typeof plan.modified!=="boolean"||plan.modified!==(plan.nativeSpeechText!==sourceText))errors.push("native-speech-modified-flag-mismatch");
+  if(!Array.isArray(plan.appliedRules))errors.push("speech-plan-rules-must-be-an-array");
+  if(!Array.isArray(plan.sourceIndexMap))errors.push("speech-plan-source-map-must-be-an-array");
+  if(Array.isArray(plan.sourceIndexMap)&&typeof plan.nativeSpeechText==="string"){
+    if(plan.sourceIndexMap.length!==plan.nativeSpeechText.length+1)errors.push("speech-plan-source-map-length-mismatch");
+    let previous=-1;
+    for(const value of plan.sourceIndexMap){if(!Number.isInteger(value)||value<0||value>sourceText.length||value<previous){errors.push("speech-plan-source-map-is-not-monotonic");break;}previous=value;}
+    if(plan.sourceIndexMap[plan.sourceIndexMap.length-1]!==sourceText.length)errors.push("speech-plan-source-map-end-mismatch");
+  }
+  return Object.freeze({valid:errors.length===0,errors:Object.freeze(errors)});
+}
+function mapNativeSpeechIndexToSourceIndex(sourceIndexMap,speechIndex,sourceLength){
+  const maximum=Math.max(0,Number(sourceLength)||0);
+  const index=Math.max(0,Math.min(Number.isFinite(Number(speechIndex))?Math.floor(Number(speechIndex)):0,
+    Array.isArray(sourceIndexMap)?Math.max(0,sourceIndexMap.length-1):maximum));
+  if(!Array.isArray(sourceIndexMap)||!sourceIndexMap.length)return Math.min(maximum,index);
+  const mapped=sourceIndexMap[index];return Number.isInteger(mapped)?Math.max(0,Math.min(maximum,mapped)):Math.min(maximum,index);
+}
+
 function detectNativePlatform(host) {
   let userAgent = "";
   try { userAgent = String(host && host.navigator && host.navigator.userAgent || ""); } catch (_) {}
@@ -3279,10 +3343,10 @@ function createNativeBackend(host, resumeConfirmationTimeoutMs) {
       if (current.resumeMode === "android-restart" && typeof current.resumeWaiter === "function") {
         current.resumeWaiter(true);
       }
-      emitEvent("utterancestart", {
-        backendId: "native",
-        charIndex: textOffset + (Number(event && event.charIndex) || 0)
-      });
+      const spokenCharIndex=textOffset+(Number(event&&event.charIndex)||0);
+      emitEvent("utterancestart",{backendId:"native",
+        charIndex:mapNativeSpeechIndexToSourceIndex(current.sourceIndexMap,spokenCharIndex,current.sourceText.length),
+        spokenCharIndex});
     };
     utterance.onboundary = event => {
       if (!isCurrentUtterance()) return;
@@ -3294,13 +3358,13 @@ function createNativeBackend(host, resumeConfirmationTimeoutMs) {
           Math.min(current.fullText.length, absoluteIndex)
         );
       }
-      emitEvent("boundary", {
-        backendId: "native",
-        charIndex: absoluteIndex,
-        charLength: Number(event && event.charLength) || 0,
-        name: event && event.name ? String(event.name) : "",
-        elapsedTime: Number(event && event.elapsedTime) || 0
-      });
+      const sourceCharIndex=mapNativeSpeechIndexToSourceIndex(current.sourceIndexMap,absoluteIndex,current.sourceText.length);
+      const spokenCharLength=Number(event&&event.charLength)||0;
+      const spokenEndIndex=Math.min(current.fullText.length,absoluteIndex+spokenCharLength);
+      const sourceEndIndex=mapNativeSpeechIndexToSourceIndex(current.sourceIndexMap,spokenEndIndex,current.sourceText.length);
+      emitEvent("boundary",{backendId:"native",charIndex:sourceCharIndex,
+        charLength:Math.max(0,sourceEndIndex-sourceCharIndex),spokenCharIndex:absoluteIndex,spokenCharLength,
+        name:event&&event.name?String(event.name):"",elapsedTime:Number(event&&event.elapsedTime)||0});
     };
     utterance.onpause = event => {
       if (!isCurrentUtterance()) return;
@@ -3414,8 +3478,11 @@ function createNativeBackend(host, resumeConfirmationTimeoutMs) {
         }
         const current = {
           resolve, reject, utterance: null, settled: false,
-          fullText: text, voice,
-          lang: String(options.lang || (voice && voice.lang) || "hi-IN"),
+          fullText:text,
+          sourceText:typeof options.sourceText==="string"?options.sourceText:text,
+          sourceIndexMap:Array.isArray(options.sourceIndexMap)?options.sourceIndexMap:null,
+          voice,
+          lang:String(options.lang||(voice&&voice.lang)||"hi-IN"),
           rate: finiteNumber(options.rate, 1, 0.1, 10),
           pitch: finiteNumber(options.pitch, 1, 0, 2),
           volume: finiteNumber(options.volume, 1, 0, 1),
@@ -3450,9 +3517,9 @@ function createNativeBackend(host, resumeConfirmationTimeoutMs) {
           });
           return false;
         }
-        emitEvent("utterancepause", {
-          backendId: "native", charIndex: current.androidPauseOffset, emulated: true
-        });
+        emitEvent("utterancepause",{backendId:"native",
+          charIndex:mapNativeSpeechIndexToSourceIndex(current.sourceIndexMap,current.androidPauseOffset,current.sourceText.length),
+          spokenCharIndex:current.androidPauseOffset,emulated:true});
         if (current.androidPauseOffset === 0) {
           emitEvent("warning", {
             code: "NATIVE_ANDROID_BOUNDARY_UNAVAILABLE",
@@ -3651,7 +3718,16 @@ function selfTest() {
     });
     return result.speechText === source && result.appliedRules.length === 0;
   })());
-  add("numeric-options-handle-coercion-errors", finiteNumber(Symbol("bad"), 1, 0, 2) === 1);
+  const nativePlanSource="भुजङ्गतुङ्गमालिकाम् ॥९॥ विनोदमद्भुतं बिभर्तु";
+  const nativePlan=buildNativeSanskritSpeechPlan(nativePlanSource,{backendType:"native"});
+  add("native-speech-plan-preserves-compiler-source",nativePlan.sourceText===nativePlanSource&&nativePlan.modified===true&&validateNativeSanskritSpeechPlan(nativePlan,nativePlanSource).valid);
+  add("native-speech-plan-keeps-ja-in-bhujanga",nativePlan.nativeSpeechText.includes("भु जङ्गतुङ्गमालिकाम्")&&!nativePlan.nativeSpeechText.includes("भुजङ्गतुङ्गमालिकाम्"));
+  add("native-speech-plan-realizes-reported-anusvara",nativePlan.nativeSpeechText.includes("विनोदमद्भुतम् बिभर्तु")&&!nativePlan.nativeSpeechText.includes("विनोदमद्भुतं बिभर्तु"));
+  add("native-speech-plan-does-not-speak-editorial-number",!/॥\s*[०-९0-9]+\s*॥/u.test(nativePlan.nativeSpeechText));
+  add("native-speech-plan-source-map-is-monotonic",nativePlan.sourceIndexMap.length===nativePlan.nativeSpeechText.length+1&&
+    nativePlan.sourceIndexMap[nativePlan.sourceIndexMap.length-1]===nativePlanSource.length&&nativePlan.sourceIndexMap.every((v,i,a)=>i===0||v>=a[i-1]));
+  add("native-speech-plan-disabled-for-non-native-backend",buildNativeSanskritSpeechPlan(nativePlanSource,{backendType:"other"}).nativeSpeechText===nativePlanSource);
+  add("numeric-options-handle-coercion-errors",finiteNumber(Symbol("bad"),1,0,2)===1);
   add("event-detail-copy-is-deeply-frozen-and-cycle-safe", (() => {
     const sample = { nested: { value: 1 } }; sample.self = sample;
     const copy = freezeCopy(sample);
@@ -3790,23 +3866,25 @@ async function runIntegrationSelfTest() {
     add("only-local-supported-language-voices-exposed",
       voices.length === 1 && voices[0].localService === true && voices[0].voiceURI === localVoice.voiceURI);
     const mantra = "ॐ नमः शिवाय";
-    const preparation = engine.prepareSpeech(mantra, { voice: localVoice });
+    const preparation=engine.prepareSpeech(mantra,{voice:localVoice,backendType:"native"});
     add("sanskrit-g2p-analysis-is-attached",
       Boolean(preparation.g2pAnalysis &&
         preparation.g2pAnalysis.phonemicTransliteration === "oṃ namaḥ śivāya"));
     add("display-source-is-preserved-for-native-speech",
-      preparation.originalText === mantra && preparation.speechText === mantra &&
-      preparation.compilerValidation && preparation.compilerValidation.valid === true);
+      preparation.originalText===mantra&&preparation.speechText===mantra&&preparation.nativeSpeechText===mantra&&
+      preparation.nativeSpeechPlanValidation&&preparation.nativeSpeechPlanValidation.valid===true&&
+      preparation.compilerValidation&&preparation.compilerValidation.valid===true);
     const outcome = await engine.speak(mantra, { voice: localVoice, language: "hi" });
-    add("native-backend-receives-compiled-source-text",
-      Boolean(outcome && outcome.status === "ended" && capturedSpeech[0] === mantra));
+    add("native-backend-receives-audio-text-while-source-remains-exact",
+      Boolean(outcome&&outcome.status==="ended"&&capturedSpeech[0]===preparation.nativeSpeechText&&
+        preparation.speechText===mantra&&preparation.originalText===mantra));
     const mantraBoundarySnapshot = capturedBoundary;
     const mantraPronunciationMetadataSnapshot = capturedPronunciationMetadata;
     add("g2p-metadata-and-word-boundary-events-flow",
       Boolean(mantraPronunciationMetadataSnapshot &&
-        mantraPronunciationMetadataSnapshot.mode === "analysis-only" &&
-        mantraPronunciationMetadataSnapshot.g2p &&
-        mantraPronunciationMetadataSnapshot.g2p.phonemicTransliteration === "oṃ namaḥ śivāya" &&
+        mantraPronunciationMetadataSnapshot.mode==="analysis-only"&&mantraPronunciationMetadataSnapshot.sourceText===mantra&&
+        mantraPronunciationMetadataSnapshot.authorizedSpeechText===mantra&&mantraPronunciationMetadataSnapshot.g2p&&
+        mantraPronunciationMetadataSnapshot.g2p.phonemicTransliteration==="oṃ namaḥ śivāya"&&
         mantraBoundarySnapshot && mantraBoundarySnapshot.backendId === "native" && mantraBoundarySnapshot.charLength === 2));
 
     const shivaTandavaVerses = Object.freeze([
@@ -3832,15 +3910,12 @@ async function runIntegrationSelfTest() {
     let stotraPreparedSafely = shivaTandavaVerses.length === 17;
     const preparedStotraSpeech = [];
     for (const verse of shivaTandavaVerses) {
-      const preparedVerse = engine.prepareSpeech(verse, { voice: localVoice, backendType: "native" });
-      const preservesCharacters =
-        preparedVerse.originalText === verse &&
-        preparedVerse.speechText === verse &&
-        preparedVerse.modified === false &&
-        preparedVerse.appliedRules.length === 0 &&
-        preparedVerse.compilerValidation && preparedVerse.compilerValidation.valid === true;
-      if (!preservesCharacters) stotraPreparedSafely = false;
-      preparedStotraSpeech.push(preparedVerse.speechText);
+      const preparedVerse=engine.prepareSpeech(verse,{voice:localVoice,backendType:"native"});
+      const preservesSource=preparedVerse.originalText===verse&&preparedVerse.speechText===verse&&preparedVerse.modified===false&&
+        preparedVerse.appliedRules.length===0&&preparedVerse.compilerValidation&&preparedVerse.compilerValidation.valid===true&&
+        preparedVerse.nativeSpeechPlanValidation&&preparedVerse.nativeSpeechPlanValidation.valid===true;
+      if(!preservesSource)stotraPreparedSafely=false;
+      preparedStotraSpeech.push(preparedVerse.nativeSpeechText);
       const verseOutcome = await engine.speak(verse, { voice: localVoice, language: "hi" });
       if (!verseOutcome || verseOutcome.status !== "ended") stotraPreparedSafely = false;
     }
@@ -3848,16 +3923,23 @@ async function runIntegrationSelfTest() {
     add("complete-shiva-tandava-17-verses-and-phalashruti-reach-native-tts",
       stotraPreparedSafely && stotraCapturedSpeech.length === 17 &&
       stotraCapturedSpeech.every((text, index) => text === preparedStotraSpeech[index]));
-    add("shiva-tandava-bhujanga-tunga-malikam-native-text-is-not-chunked",
-      stotraCapturedSpeech.length === 17 &&
-      stotraCapturedSpeech[0].includes("भुजङ्गतुङ्गमालिकाम्") &&
-      !stotraCapturedSpeech[0].includes("भुजङ्ग तुङ्ग मालिकाम्"));
-    add("complete-shiva-tandava-source-characters-remain-unchanged",
-      stotraPreparedSafely &&
-      shivaTandavaVerses.every((verse, index) => preparedStotraSpeech[index] === verse));
-    add("complete-shiva-tandava-native-backend-receives-exact-original-verses",
-      stotraCapturedSpeech.length === shivaTandavaVerses.length &&
-      shivaTandavaVerses.every((verse, index) => stotraCapturedSpeech[index] === verse));
+    add("shiva-tandava-bhujanga-ja-is-separated-for-native-tts",
+      stotraCapturedSpeech.length===17&&stotraCapturedSpeech[0].includes("भु जङ्गतुङ्गमालिकाम्")&&
+      stotraCapturedSpeech[3].includes("भु जङ्गपिङ्गल")&&stotraCapturedSpeech[10].includes("भु जङ्गमश्वस"));
+    add("shiva-tandava-reported-anusvara-has-explicit-m-realization",
+      stotraCapturedSpeech.length===17&&stotraCapturedSpeech[3].includes("विनोदमद्भुतम् बिभर्तु")&&
+      !stotraCapturedSpeech[3].includes("विनोदमद्भुतं बिभर्तु"));
+    add("shiva-tandava-editorial-verse-numbers-are-not-spoken",
+      stotraCapturedSpeech.length===17&&stotraCapturedSpeech.every(value=>!/॥\s*[०-९0-9]+\s*॥/u.test(value))&&
+      stotraCapturedSpeech[0].endsWith("।"));
+    add("complete-shiva-tandava-original-display-source-remains-unchanged",
+      stotraPreparedSafely&&shivaTandavaVerses.every((verse,index)=>{
+        const prepared=engine.prepareSpeech(verse,{voice:localVoice,backendType:"native"});
+        return prepared.originalText===verse&&prepared.speechText===verse;
+      }));
+    add("complete-shiva-tandava-native-backend-receives-audio-only-speech-plans",
+      stotraCapturedSpeech.length===shivaTandavaVerses.length&&
+      shivaTandavaVerses.every((verse,index)=>stotraCapturedSpeech[index]===preparedStotraSpeech[index]));
 
 
     holdNextUtterance = true;
@@ -4354,8 +4436,13 @@ function createTtsEngine(options = {}) {
         "SACRED_SOURCE_TEXT_MUTATION_BLOCKED"
       );
     }
-    const analysis = preparedSpeech.analysis || {};
-    const knowledgeGuidance = preparedSpeech.knowledgeGuidance;
+    const nativeSpeechPlan=preparedSpeech.nativeSpeechPlan;
+    const nativeSpeechPlanValidation=validateNativeSanskritSpeechPlan(nativeSpeechPlan,text);
+    if(!nativeSpeechPlanValidation.valid||!preparedSpeech.nativeSpeechText)throw new TtsEngineError(
+      "वाचन के लिए Native Sanskrit speech representation अमान्य है।","NATIVE_SPEECH_PLAN_INVALID",
+      {errors:nativeSpeechPlanValidation.errors});
+    const nativeSpeechText=adapter.type==="native"?preparedSpeech.nativeSpeechText:text;
+    const analysis=preparedSpeech.analysis||{},knowledgeGuidance=preparedSpeech.knowledgeGuidance;
     const pronunciationSummary = Object.freeze({
       language: speechLanguage.id,
       codePointCount: Number(analysis.codePointCount) || Array.from(text).length,
@@ -4369,9 +4456,11 @@ function createTtsEngine(options = {}) {
       requiresBranchContext: Boolean(preparedSpeech.requiresBranchContext),
       requiresAccentAwareBackend: Boolean(preparedSpeech.requiresAccentAwareBackend),
       nativeTtsRecommendation: preparedSpeech.nativeTtsRecommendation || "original-text-fallback",
-      originalTextPreserved: preparedSpeech.speechText === text,
-      originalTextRetained: preparedSpeech.originalText === text,
-      speechTextModified: preparedSpeech.speechText !== text,
+      originalTextPreserved:preparedSpeech.speechText===text,
+      originalTextRetained:preparedSpeech.originalText===text,
+      speechTextModified:preparedSpeech.speechText!==text,
+      nativeSpeechTextModified:nativeSpeechText!==text,nativeSpeechPlanVersion:nativeSpeechPlan.version,
+      nativeSpeechRuleIds:nativeSpeechPlan.appliedRules.map(rule=>rule.ruleId),
       knowledgeMatchedTermCount: knowledgeGuidance.matches.length,
       knowledgeContextRequiredCount: knowledgeGuidance.contextRequired.length,
       compilerVersion: SANSKRIT_PRONUNCIATION_COMPILER_VERSION,
@@ -4404,9 +4493,8 @@ function createTtsEngine(options = {}) {
     emit("speechpreparationdiagnostics", {
       backendId,
       originalText: text,
-      speechText: preparedSpeech.speechText,
-      knowledgeAppliedToSpeech: preparedSpeech.knowledgeAppliedToSpeech,
-      appliedRules: preparedSpeech.appliedRules,
+      speechText:preparedSpeech.speechText,nativeSpeechText,nativeSpeechPlan:preparedSpeech.nativeSpeechPlan,
+      knowledgeAppliedToSpeech:preparedSpeech.knowledgeAppliedToSpeech,appliedRules:preparedSpeech.appliedRules,
       fallbackRules: preparedSpeech.fallbackRules,
       validation: preparedSpeech.compilerValidation,
       diagnostics: preparedSpeech.speechPreparationDiagnostics,
@@ -4443,11 +4531,10 @@ function createTtsEngine(options = {}) {
     backendOptions.pronunciationAnalysis = Object.freeze({
       mode: "analysis-only",
       sourceText: text,
-      authorizedSpeechText: text,
-      g2p: preparedSpeech.g2pAnalysis,
-      g2pDiagnostics: preparedSpeech.g2pDiagnostics
+      authorizedSpeechText:nativeSpeechText,g2p:preparedSpeech.g2pAnalysis,g2pDiagnostics:preparedSpeech.g2pDiagnostics
     });
-    if (adapter.type === "native" && selectedNativeVoice) backendOptions.voice = selectedNativeVoice;
+    if(adapter.type==="native"){backendOptions.sourceText=text;backendOptions.sourceIndexMap=nativeSpeechPlan.sourceIndexMap;}
+    if(adapter.type==="native"&&selectedNativeVoice)backendOptions.voice=selectedNativeVoice;
     backendOptions.lang = speechLanguage.locale;
     activeSpeech = { token, backendId };
     playback = "speaking";
@@ -4455,7 +4542,7 @@ function createTtsEngine(options = {}) {
     emit("speechstart", { backendId, text, pronunciation: pronunciationSummary });
     emit("statuschange", getStatus());
     try {
-      const result = await adapter.speak(text, backendOptions);
+      const result=await adapter.speak(nativeSpeechText,backendOptions);
       if (token !== speechSequence) return Object.freeze({ status: "cancelled", backendId });
       activeSpeech = null;
       playback = "idle";
@@ -4815,9 +4902,14 @@ function createTtsEngine(options = {}) {
       ? compilerOutput.matchedLexiconEntries : Object.freeze([]);
     const fallbackRules = compilerValidation.valid && Array.isArray(compilerOutput.warnings)
       ? compilerOutput.warnings : Object.freeze([]);
-    const recitationBoundaryApplied = false;
-    const knowledgeAppliedToSpeech = false;
-    const safeToTransform = false;
+    const nativeSpeechPlan=buildNativeSanskritSpeechPlan(text,{
+      backendType:prepOptions.backendType||"native",enabled:prepOptions.nativeSpeechCorrections!==false
+    });
+    const nativeSpeechPlanValidation=validateNativeSanskritSpeechPlan(nativeSpeechPlan,text);
+    if(!nativeSpeechPlanValidation.valid)throw new TtsEngineError(
+      "Native speech representation validation विफल हुआ।","NATIVE_SPEECH_PLAN_INVALID",{errors:nativeSpeechPlanValidation.errors});
+    const nativeSpeechText=nativeSpeechPlan.nativeSpeechText;
+    const recitationBoundaryApplied=false,knowledgeAppliedToSpeech=false,safeToTransform=false;
 
     let adapterDiagnostics = null;
     try {
@@ -4854,17 +4946,17 @@ function createTtsEngine(options = {}) {
       recitationBoundaryRuleCount: appliedRules.filter(rule => rule && rule.ruleType === "orthographic-recitation-boundary").length,
       knowledgeAppliedToSpeech,
       originalTextRetained: compilerOutput.originalText === text,
-      speechTextModified: speechText !== text,
-      selectedVoiceProfile: voiceProfileDiagnostics
+      speechTextModified:speechText!==text,
+      nativeSpeechPlanVersion:nativeSpeechPlan.version,nativeSpeechPlanValidated:nativeSpeechPlanValidation.valid,
+      nativeSpeechTextModified:nativeSpeechPlan.modified,nativeSpeechAppliedRuleCount:nativeSpeechPlan.appliedRules.length,
+      nativeSpeechAppliedRules:nativeSpeechPlan.appliedRules,selectedVoiceProfile:voiceProfileDiagnostics
     });
 
     return Object.freeze({
       ...baseline,
       originalText: text,
-      speechText,
-      modified: speechText !== text,
-      safeToTransform,
-      knowledgeGuidance,
+      speechText,modified:speechText!==text,nativeSpeechText,nativeSpeechPlan,nativeSpeechPlanValidation,
+      safeToTransform,knowledgeGuidance,
       knowledgeAppliedToSpeech,
       matchedLexiconEntries,
       appliedRules,
@@ -4931,7 +5023,7 @@ function createTtsEngine(options = {}) {
       compilerVersion: SANSKRIT_PRONUNCIATION_COMPILER_VERSION,
       g2pVersion: SANSKRIT_G2P_ENGINE_VERSION,
       improvementId: SWR_TTS_ENGINE_IMPROVEMENT_ID,
-      integrationMode: "G2P/IPA/Compiler are read-only diagnostics; exact original source string is sent to Native TTS; speech-text transformation is prohibited",
+      integrationMode: "Displayed source and Compiler text remain immutable; a separately validated local audio-only speech plan is sent to Native TTS with source-index mapping",
       coverage,
       selfTest: Object.freeze({ status: selfTest.status, total: selfTest.total, passed: selfTest.passed, failed: selfTest.failed }),
       compilerSelfTest: Object.freeze({
