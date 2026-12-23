@@ -1713,6 +1713,9 @@
         check("fullscreen-hides-page-ui", function () { return document.querySelector("style").textContent.includes("body.fullscreen-playback-active > :not(#media-preview)"); });
         check("multi-media-gallery-present", function () { return Boolean($("media-gallery") && $("media-input").multiple); });
         check("chat-and-brain-sections-present", function () { return Boolean($("view-chat") && $("view-brain")); });
+        check("chatgpt-mobile-composer-controls-present", function () { return Boolean($("chat-menu-button") && $("chat-attach-button") && $("chat-mic-button") && $("send-button") && $("chat-input")); });
+        check("chat-welcome-and-suggestions-present", function () { return Boolean($("chat-welcome") && $("chat-suggestions")); });
+        check("chat-drawer-history-controls-present", function () { return Boolean($("chat-drawer") && $("history-select") && $("save-chat") && $("delete-chat")); });
         const failed = checks.filter(function (item) { return !item.passed; });
         setStatus($("brain-test-status"), (failed.length ? "Self-Test विफल: " : "Self-Test सफल: ") + (checks.length - failed.length) + "/" + checks.length + " जाँच।" + (failed.length ? " विफल: " + failed.map(function (f) { return f.id; }).join(", ") : ""), failed.length ? "error" : "");
         $("symbolic-state").textContent = failed.length ? "परीक्षण विफल" : "प्रारंभिक जाँच सफल";
