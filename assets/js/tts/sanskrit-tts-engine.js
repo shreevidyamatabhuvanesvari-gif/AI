@@ -3894,10 +3894,10 @@ function selfTest() {
   add("native-speech-plan-preserves-compiler-source",nativePlan.sourceText===nativePlanSource&&nativePlan.modified===true&&validateNativeSanskritSpeechPlan(nativePlan,nativePlanSource).valid);
   add("native-speech-plan-keeps-ja-in-bhujanga",nativePlan.nativeSpeechText.includes("भु जङ्गतुङ्गमालिकाम्")&&!nativePlan.nativeSpeechText.includes("भुजङ्गतुङ्गमालिकाम्"));
   add("native-speech-plan-realizes-reported-anusvara",nativePlan.nativeSpeechText.includes("विनोदमद्भुतम् बिभर्तु")&&!nativePlan.nativeSpeechText.includes("विनोदमद्भुतं बिभर्तु"));
-  const srajorSandhiSource="दृषद्विचित्रतल्पयोर्भुजङ्गमौक्तिकस्रजोः\\nगरिष्ठरत्नलोष्ठयोः";
+  const srajorSandhiSource="दृषद्विचित्रतल्पयोर्भुजङ्गमौक्तिकस्रजोः\nगरिष्ठरत्नलोष्ठयोः";
   const srajorSandhiPlan=buildNativeSanskritSpeechPlan(srajorSandhiSource,{backendType:"native"});
   add("native-speech-plan-applies-contextual-srajor-visarga-sandhi",
-    srajorSandhiPlan.nativeSpeechText==="दृषद्विचित्रतल्पयोर्भुजङ्गमौक्तिकस्रजोर्\\nगरिष्ठरत्नलोष्ठयोः"&&
+    srajorSandhiPlan.nativeSpeechText==="दृषद्विचित्रतल्पयोर्भुजङ्गमौक्तिकस्रजोर्\nगरिष्ठरत्नलोष्ठयोः"&&
     srajorSandhiPlan.sourceText===srajorSandhiSource&&
     validateNativeSanskritSpeechPlan(srajorSandhiPlan,srajorSandhiSource).valid);
   add("native-speech-plan-maps-srajor-sandhi-to-original-visarga",
