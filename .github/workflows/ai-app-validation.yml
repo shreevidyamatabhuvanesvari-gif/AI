@@ -1,0 +1,288 @@
+name: AI App Validation
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "index.html"
+      - "assets/js/tts/sanskrit-tts-engine.js"
+      - ".github/workflows/ai-app-validation.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "index.html"
+      - "assets/js/tts/sanskrit-tts-engine.js"
+      - ".github/workflows/ai-app-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-app-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Static, unit and Index integration validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Validate consolidated Sanskrit TTS module syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s assets/js/tts/sanskrit-tts-engine.js
+          node --input-type=module --check < assets/js/tts/sanskrit-tts-engine.js
+          if grep -Eq '^[[:space:]]*import[[:space:]]' assets/js/tts/sanskrit-tts-engine.js; then
+            echo "::error::The consolidated Sanskrit TTS module must not introduce external ES module imports."
+            exit 1
+          fi
+          echo "Sanskrit TTS module syntax and zero-static-import check passed."
+
+      - name: Validate Index HTML script syntax and Engine wiring
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import assert from "node:assert/strict";
+
+          const html = fs.readFileSync("index.html", "utf8");
+          assert.ok(html.includes('import("./assets/js/tts/sanskrit-tts-engine.js")'),
+            "index.html must dynamically import the consolidated TTS Engine.");
+          assert.ok(html.includes("module.mountIndexTts({ document: document, window: window })"),
+            "index.html must mount the Index TTS adapter.");
+          assert.ok(html.includes('document.addEventListener("ai-index-tts-statechange"'),
+            "Index Fullscreen controller must receive TTS speaking/paused state events.");
+          assert.ok(html.includes('document.addEventListener("ai-index-tts-finished"'),
+            "Index Fullscreen controller must receive TTS completion events.");
+
+          const requiredIds = [
+            "tts-text", "voice-select", "speech-rate", "speak-button",
+            "pause-button", "resume-button", "stop-button", "tts-status",
+            "display-overlay", "display-line", "fullscreen-play"
+          ];
+          for (const id of requiredIds) {
+            assert.ok(html.includes('id="' + id + '"'), "Missing Index TTS element: " + id);
+          }
+
+          const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
+          assert.ok(scripts.length > 0, "index.html must contain its application script.");
+          for (let index = 0; index < scripts.length; index += 1) {
+            new Function(scripts[index][1]);
+          }
+          console.log("Index HTML wiring and " + scripts.length + " inline script block(s) passed syntax validation.");
+          NODE
+
+      - name: Run Vedic, G2P, Compiler and TTS self-tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp assets/js/tts/sanskrit-tts-engine.js "$RUNNER_TEMP/sanskrit-tts-engine.mjs"
+          node --input-type=module --check < "$RUNNER_TEMP/sanskrit-tts-engine.mjs"
+          TTS_MODULE_PATH="$RUNNER_TEMP/sanskrit-tts-engine.mjs" node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import { pathToFileURL } from "node:url";
+
+          const moduleUrl = pathToFileURL(process.env.TTS_MODULE_PATH).href;
+          const api = await import(moduleUrl);
+
+          assert.equal(typeof api.runSanskritTtsSelfTests, "function");
+          assert.equal(typeof api.runSanskritTtsIntegrationSelfTest, "function");
+          assert.equal(typeof api.mountIndexTts, "function");
+          assert.ok(api.SanskritTtsBundle, "Consolidated public bundle must be exported.");
+
+          const unit = api.runSanskritTtsSelfTests();
+          assert.equal(unit.status, "PASSED", JSON.stringify(unit));
+          assert.equal(unit.failedSuites, 0);
+          assert.equal(unit.totalSuites, 4);
+          for (const suite of unit.suites) {
+            assert.equal(suite.status, "PASSED", JSON.stringify(suite));
+            assert.equal(suite.failed, 0, JSON.stringify(suite));
+          }
+
+          const integration = await api.runSanskritTtsIntegrationSelfTest();
+          assert.equal(integration.status, "PASSED", JSON.stringify(integration));
+          assert.equal(integration.failed, 0);
+          assert.equal(integration.total, integration.passed);
+          assert.ok(integration.remoteVoiceExcluded, "Remote voices must be excluded.");
+          assert.ok(integration.capturedSpeechText.includes("ॐ नमः शिवाय"),
+            "Native integration fixture must exercise the mantra source text.");
+
+          const sourceText = "ॐ नमः शिवाय";
+          const g2p = api.SanskritTtsBundle.g2p.analyze(sourceText);
+          assert.equal(g2p.originalText, sourceText);
+          assert.equal(g2p.originalTextPreserved, true);
+
+          const compiled = api.SanskritTtsBundle.compiler.compile({ originalText: sourceText });
+          assert.equal(compiled.originalText, sourceText);
+          assert.equal(compiled.speechText, sourceText,
+            "Without a verified pronunciation adapter/profile, the original mantra must remain unchanged.");
+          assert.equal(api.SanskritTtsBundle.compiler.validate(compiled).valid, true);
+
+          console.log("Unit suites: " + unit.passedSuites + "/" + unit.totalSuites + " passed.");
+          for (const suite of unit.suites) {
+            console.log("  " + suite.module + ": " + suite.passed + "/" + suite.total);
+          }
+          console.log("Native TTS integration: " + integration.passed + "/" + integration.total + " passed.");
+          console.log("G2P source preservation and safe Compiler fallback passed.");
+          NODE
+
+      - name: Test Index TTS adapter lifecycle with a mock DOM
+        shell: bash
+        run: |
+          set -euo pipefail
+          TTS_MODULE_PATH="$RUNNER_TEMP/sanskrit-tts-engine.mjs" node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import { pathToFileURL } from "node:url";
+
+          const { mountIndexTts } = await import(pathToFileURL(process.env.TTS_MODULE_PATH).href);
+          const ids = [
+            "tts-text", "voice-select", "speech-rate", "speak-button",
+            "pause-button", "resume-button", "stop-button", "tts-status",
+            "display-overlay", "display-line", "display-counter"
+          ];
+          const elements = new Map();
+
+          class MockElement {
+            constructor(id = "") {
+              this.id = id;
+              this.value = id === "tts-text" ? "ॐ नमः शिवाय" : (id === "speech-rate" ? "0.9" : "");
+              this.disabled = false;
+              this.hidden = false;
+              this.textContent = "";
+              this.className = "";
+              this.children = [];
+              this.listeners = new Map();
+            }
+            addEventListener(type, callback) {
+              if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+              this.listeners.get(type).add(callback);
+            }
+            removeEventListener(type, callback) {
+              this.listeners.get(type)?.delete(callback);
+            }
+            replaceChildren(...children) {
+              this.children = [...children];
+              if (this.id === "voice-select" && children.length === 0) this.value = "";
+            }
+            appendChild(child) {
+              this.children.push(child);
+              return child;
+            }
+            focus() {}
+          }
+
+          for (const id of ids) elements.set(id, new MockElement(id));
+          const emittedEvents = [];
+          class MockCustomEvent {
+            constructor(type, options = {}) {
+              this.type = type;
+              this.detail = options.detail;
+            }
+          }
+          const mockWindow = {
+            CustomEvent: MockCustomEvent,
+            setTimeout,
+            clearTimeout
+          };
+          const mockDocument = {
+            defaultView: mockWindow,
+            getElementById(id) { return elements.get(id) || null; },
+            createElement(tag) { return new MockElement(tag); },
+            dispatchEvent(event) {
+              emittedEvents.push(event);
+              return true;
+            }
+          };
+
+          const spoken = [];
+          let disposed = false;
+          const listeners = new Map();
+          const pronunciationStatus = {
+            selfTest: { status: "PASSED" },
+            compilerSelfTest: { status: "PASSED" },
+            g2pSelfTest: { status: "PASSED" }
+          };
+          const localHindiVoice = {
+            name: "CI Local Hindi",
+            voiceURI: "ci://hi-IN/local",
+            lang: "hi-IN",
+            localService: true
+          };
+          const remoteHindiVoice = {
+            name: "CI Remote Hindi",
+            voiceURI: "ci://hi-IN/remote",
+            lang: "hi-IN",
+            localService: false
+          };
+          const localEnglishVoice = {
+            name: "CI Local English",
+            voiceURI: "ci://en-US/local",
+            lang: "en-US",
+            localService: true
+          };
+          const fakeEngine = {
+            async initialize() { return { ready: true }; },
+            getPronunciationKnowledgeBaseInfo() { return pronunciationStatus; },
+            async getVoices() { return [localHindiVoice, remoteHindiVoice, localEnglishVoice]; },
+            on(name, callback) {
+              if (!listeners.has(name)) listeners.set(name, new Set());
+              listeners.get(name).add(callback);
+              return () => listeners.get(name)?.delete(callback);
+            },
+            setLanguage() {},
+            async cancel() { return true; },
+            async speak(text) {
+              spoken.push(text);
+              return { status: "ended" };
+            },
+            async pause() { return true; },
+            async resume() { return true; },
+            async dispose() { disposed = true; }
+          };
+
+          const adapter = await mountIndexTts({
+            document: mockDocument,
+            window: mockWindow,
+            createEngine: () => fakeEngine
+          });
+          const ready = adapter.getStatus();
+          assert.equal(ready.initialized, true);
+          assert.equal(ready.localVoiceCount, 1,
+            "Only verified local Hindi/Sanskrit voices should be offered.");
+          assert.equal(elements.get("voice-select").children.length, 1);
+          assert.equal(elements.get("voice-select").children[0].textContent, "CI Local Hindi · hi-IN");
+
+          await adapter.start();
+          for (let attempt = 0; attempt < 20 && spoken.length === 0; attempt += 1) {
+            await new Promise(resolve => setTimeout(resolve, 5));
+          }
+          assert.deepEqual(spoken, ["ॐ नमः शिवाय"]);
+          assert.equal(elements.get("display-line").textContent, "ॐ नमः शिवाय");
+          assert.ok(emittedEvents.some(event =>
+            event.type === "ai-index-tts-statechange" && event.detail.speaking === true
+          ));
+          for (let attempt = 0; attempt < 20 && adapter.getStatus().speaking; attempt += 1) {
+            await new Promise(resolve => setTimeout(resolve, 5));
+          }
+          assert.equal(adapter.getStatus().speaking, false);
+          assert.ok(emittedEvents.some(event => event.type === "ai-index-tts-finished"));
+
+          await adapter.unmount();
+          assert.equal(disposed, true);
+          assert.equal((listeners.get("voiceschanged") || new Set()).size, 0);
+          console.log("Index adapter mount, local voice filter, mantra display, playback lifecycle and disposal passed.");
+          NODE
