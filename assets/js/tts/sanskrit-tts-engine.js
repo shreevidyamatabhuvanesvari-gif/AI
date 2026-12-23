@@ -3146,8 +3146,8 @@ function validateEngineCompilerOutput(compiled, originalText) {
 }
 
 
-const NATIVE_SANSKRIT_SPEECH_PLAN_VERSION = "1.1.0";
-const NATIVE_SANSKRIT_SPEECH_PATTERN = /(॥\s*[०-९0-9]+\s*॥)|भुजङ्ग/gu;
+const NATIVE_SANSKRIT_SPEECH_PLAN_VERSION = "1.2.0";
+const NATIVE_SANSKRIT_SPEECH_PATTERN = /(॥\s*[०-९0-9]+\s*॥)|भुजङ्ग|(स्रजोः(?=\s*गरिष्ठ))/gu;
 const NATIVE_WORD_BOUNDARY_PATTERN = /^[\s\p{P}]$/u;
 function buildNativeSanskritSpeechPlan(sourceText, options = {}) {
   if (typeof sourceText !== "string") {
@@ -3175,7 +3175,8 @@ function buildNativeSanskritSpeechPlan(sourceText, options = {}) {
       events.push({
         start: match.index,
         end: match.index + match[0].length,
-        kind: match[0].startsWith("॥") ? "editorial-verse-number" : "bhujanga-ja-boundary"
+        kind: match[0].startsWith("॥") ? "editorial-verse-number" :
+          match[0] === "भुजङ्ग" ? "bhujanga-ja-boundary" : "srajor-visarga-sandhi"
       });
     }
     NATIVE_SANSKRIT_SPEECH_PATTERN.lastIndex = 0;
@@ -3231,6 +3232,13 @@ function buildNativeSanskritSpeechPlan(sourceText, options = {}) {
         append(" ", () => event.start + firstAkshara.length);
         append(matchedText.slice(firstAkshara.length), i => event.start + firstAkshara.length + i);
         count("bhujanga-ja-akshara-boundary");
+      } else if (event.kind === "srajor-visarga-sandhi") {
+        // Contextual classical-Sanskrit sandhi: स्रजोः + गरिष्ठ... -> स्रजोर् गरिष्ठ...
+        // Only the audio-side representation changes; both र् units map to source visarga.
+        const visargaSourceIndex = event.end - 1;
+        append(matchedText.slice(0, -1), i => event.start + i);
+        append("र्", () => visargaSourceIndex);
+        count("srajor-visarga-sandhi-before-garishtha");
       } else if (event.kind === "word-final-anusvara") {
         // Audio-only spelling. Both output units map to the immutable source mark.
         append("म्", () => event.start);
@@ -3886,6 +3894,16 @@ function selfTest() {
   add("native-speech-plan-preserves-compiler-source",nativePlan.sourceText===nativePlanSource&&nativePlan.modified===true&&validateNativeSanskritSpeechPlan(nativePlan,nativePlanSource).valid);
   add("native-speech-plan-keeps-ja-in-bhujanga",nativePlan.nativeSpeechText.includes("भु जङ्गतुङ्गमालिकाम्")&&!nativePlan.nativeSpeechText.includes("भुजङ्गतुङ्गमालिकाम्"));
   add("native-speech-plan-realizes-reported-anusvara",nativePlan.nativeSpeechText.includes("विनोदमद्भुतम् बिभर्तु")&&!nativePlan.nativeSpeechText.includes("विनोदमद्भुतं बिभर्तु"));
+  const srajorSandhiSource="दृषद्विचित्रतल्पयोर्भुजङ्गमौक्तिकस्रजोः\\nगरिष्ठरत्नलोष्ठयोः";
+  const srajorSandhiPlan=buildNativeSanskritSpeechPlan(srajorSandhiSource,{backendType:"native"});
+  add("native-speech-plan-applies-contextual-srajor-visarga-sandhi",
+    srajorSandhiPlan.nativeSpeechText==="दृषद्विचित्रतल्पयोर्भुजङ्गमौक्तिकस्रजोर्\\nगरिष्ठरत्नलोष्ठयोः"&&
+    srajorSandhiPlan.sourceText===srajorSandhiSource&&
+    validateNativeSanskritSpeechPlan(srajorSandhiPlan,srajorSandhiSource).valid);
+  add("native-speech-plan-maps-srajor-sandhi-to-original-visarga",
+    (()=>{const visarga=srajorSandhiSource.indexOf("ः");const rIndex=srajorSandhiPlan.nativeSpeechText.indexOf("स्रजोर्")+"स्रजो".length;return visarga>=0&&srajorSandhiPlan.sourceIndexMap[rIndex]===visarga&&srajorSandhiPlan.sourceIndexMap[rIndex+1]===visarga;})());
+  add("native-speech-plan-does-not-generalize-srajor-sandhi-without-garishtha",
+    buildNativeSanskritSpeechPlan("स्रजोः शिवम्",{backendType:"native"}).nativeSpeechText==="स्रजोः शिवम्");
   const wordFinalAnusvaraSource="गतिं देहिनां लक्ष्मीं रथगजेन्द्रतुरङ्गयुक्तां";
   const wordFinalAnusvaraPlan=buildNativeSanskritSpeechPlan(wordFinalAnusvaraSource,{backendType:"native"});
   add("native-speech-plan-realizes-general-word-final-anusvara",
