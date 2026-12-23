@@ -3147,7 +3147,7 @@ function validateEngineCompilerOutput(compiled, originalText) {
 
 
 const NATIVE_SANSKRIT_SPEECH_PLAN_VERSION = "1.2.0";
-const NATIVE_SANSKRIT_SPEECH_PATTERN = /(॥\s*[०-९0-9]+\s*॥)|भुजङ्ग|(स्रजोः(?=\s*गरिष्ठ))/gu;
+const NATIVE_SANSKRIT_SPEECH_PATTERN = /(॥\s*[०-९0-9]+\s*॥)|भुजङ्ग(?=तुङ्गमालिका)|(स्रजोः(?=\s*गरिष्ठ))/gu;
 const NATIVE_WORD_BOUNDARY_PATTERN = /^[\s\p{P}]$/u;
 function buildNativeSanskritSpeechPlan(sourceText, options = {}) {
   if (typeof sourceText !== "string") {
@@ -3896,6 +3896,8 @@ function selfTest() {
   add("native-speech-plan-realizes-reported-anusvara",nativePlan.nativeSpeechText.includes("विनोदमद्भुतम् बिभर्तु")&&!nativePlan.nativeSpeechText.includes("विनोदमद्भुतं बिभर्तु"));
   const srajorSandhiSource="दृषद्विचित्रतल्पयोर्भुजङ्गमौक्तिकस्रजोः\nगरिष्ठरत्नलोष्ठयोः";
   const srajorSandhiPlan=buildNativeSanskritSpeechPlan(srajorSandhiSource,{backendType:"native"});
+  add("native-speech-plan-does-not-split-bhujang-mautika",
+    !srajorSandhiPlan.nativeSpeechText.includes("भु जङ्गमौक्तिक"));
   add("native-speech-plan-applies-contextual-srajor-visarga-sandhi",
     srajorSandhiPlan.nativeSpeechText==="दृषद्विचित्रतल्पयोर्भुजङ्गमौक्तिकस्रजोर्\nगरिष्ठरत्नलोष्ठयोः"&&
     srajorSandhiPlan.sourceText===srajorSandhiSource&&
