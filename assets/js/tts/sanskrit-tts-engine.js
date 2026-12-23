@@ -3147,7 +3147,7 @@ function validateEngineCompilerOutput(compiled, originalText) {
 
 
 const NATIVE_SANSKRIT_SPEECH_PLAN_VERSION = "1.2.0";
-const NATIVE_SANSKRIT_SPEECH_PATTERN = /(॥\s*[०-९0-9]+\s*॥)|भुजङ्ग(?=तुङ्गमालिका)|(स्रजोः(?=\s*गरिष्ठ))/gu;
+const NATIVE_SANSKRIT_SPEECH_PATTERN = /(॥\s*[०-९0-9]+\s*॥)|भुजङ्ग(?!मौक्तिक)|(स्रजोः(?=\s*गरिष्ठ))/gu;
 const NATIVE_WORD_BOUNDARY_PATTERN = /^[\s\p{P}]$/u;
 function buildNativeSanskritSpeechPlan(sourceText, options = {}) {
   if (typeof sourceText !== "string") {
