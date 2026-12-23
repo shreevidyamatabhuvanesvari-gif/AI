@@ -5209,7 +5209,7 @@ function createTtsEngine(options = {}) {
   });
 }
 
-return Object.freeze({TTS_ENGINE_VERSION,SWR_TTS_ENGINE_IMPROVEMENT_ID,TtsEngineError,TTS_LANGUAGE_OPTIONS,selfTest,runIntegrationSelfTest,createTtsEngine});
+return Object.freeze({TTS_ENGINE_VERSION,SWR_TTS_ENGINE_IMPROVEMENT_ID,TtsEngineError,TTS_LANGUAGE_OPTIONS,selectPreferredNativeVoiceIndex,selfTest,runIntegrationSelfTest,createTtsEngine});
 })();
 
 /* ===== PUBLIC CONSOLIDATED SELF-TEST ===== */
@@ -5361,7 +5361,7 @@ export async function mountIndexTts(options = {}) {
       ui.voice.appendChild(option);
     });
     if (state.voices.length) {
-      const chosen = selectPreferredNativeVoiceIndex(state.voices, previousVoice);
+      const chosen = TtsEngine.selectPreferredNativeVoiceIndex(state.voices, previousVoice);
       ui.voice.value = String(chosen);
       state.selectedVoice = state.voices[chosen];
       const defaultNote = state.selectedVoice && state.selectedVoice.default === true ? " Android की System Default Voice प्राथमिकता से चुनी गई।" : "";
