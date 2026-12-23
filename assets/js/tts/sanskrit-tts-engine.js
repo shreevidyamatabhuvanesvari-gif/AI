@@ -1984,11 +1984,31 @@ function resolveVoiceProfile(voice, suppliedProfile = {}) {
   };
 }
 
-function validateLexiconEntryForSpeech(entry, selectedVoiceProfile) {
+function validateLexiconEntryForSpeech(entry, selectedVoiceProfile, allowExperimental = false) {
   const reasons = [];
   if (!isObject(entry)) return { ready: false, reasons: ["entry-not-an-object"] };
 
-  // Review and evidence states remain provenance metadata, not speech-application gates.
+  // Unverified pronunciation changes are blocked in normal App operation.
+  if (!allowExperimental) {
+    if (entry.reviewStatus !== "reviewed" || !isObject(entry.source) ||
+        entry.source.primarySourceVerified !== true ||
+        !["reviewed","verified"].includes(entry.source.sourceReviewStatus)) {
+      reasons.push("primary-source-or-review-not-verified");
+    }
+    if (!isObject(entry.phoneticStructure) || entry.phoneticStructure.status !== "verified") {
+      reasons.push("phonetic-structure-not-verified");
+    }
+    if (!isObject(entry.phonemeReference) || entry.phonemeReference.status !== "verified") {
+      reasons.push("phoneme-reference-not-verified");
+    }
+    if (!isObject(entry.voiceProfile) || entry.voiceProfile.testStatus !== "passed" ||
+        !isObject(entry.voiceProfile.testEvidence)) {
+      reasons.push("voice-profile-not-device-verified");
+    }
+    if (!isObject(entry.speechApplication) || entry.speechApplication.status !== "verified") {
+      reasons.push("speech-application-not-verified");
+    }
+  }
   if (!isObject(entry.source)) reasons.push("source-metadata-missing");
   if (!isObject(entry.phoneticStructure)) reasons.push("phonetic-structure-missing");
   else if (entry.phoneticStructure.status === "invalid") reasons.push("phonetic-structure-marked-invalid");
@@ -2477,8 +2497,13 @@ function compileSanskritSpeech(input, options = {}) {
       ));
     }
 
-    const compatibilityOutput = compileNativeHiTtsCompatibility(originalText, selectedVoiceProfile, analysis);
-    if (compatibilityOutput) return compatibilityOutput;
+    // User-reported compatibility transformations are opt-in for diagnostics only.
+    // Production Index/TTS requests never enable this flag, so unverified rules cannot
+    // rewrite mantras or Sanskrit source text by default.
+    if (request.allowExperimentalCompatibilityTrial === true) {
+      const compatibilityOutput = compileNativeHiTtsCompatibility(originalText, selectedVoiceProfile, analysis);
+      if (compatibilityOutput) return compatibilityOutput;
+    }
 
     const adapter = request.adapter || request.knowledgeAdapter;
     if (!isObject(adapter) || typeof adapter.getPronunciationEntries !== "function") {
@@ -2599,7 +2624,7 @@ function compileSanskritSpeech(input, options = {}) {
       }
       if (blockedTerms.has(normalizeTextToken(entry.term))) continue;
 
-      const readiness = validateLexiconEntryForSpeech(entry, selectedVoiceProfile);
+      const readiness = validateLexiconEntryForSpeech(entry, selectedVoiceProfile, request.allowExperimentalLexiconEntries === true);
       if (!readiness.ready) {
         warnings.push(makeWarning("LEXICON_ENTRY_NOT_COMPILER_READY", "Lexicon Entry की संरचना, स्पष्ट Speech Authorization, Native Speech Text या घोषित Voice प्रतिबंध अमान्य हैं; मूल शब्द सुरक्षित रखा गया।", "warning", {
           entryId: entry.id,
@@ -2892,6 +2917,8 @@ function selfTest() {
     adapter: createFixtureAdapter(entries),
     voice,
     voiceProfile,
+    allowExperimentalLexiconEntries: true,
+    allowExperimentalCompatibilityTrial: true,
     ...extra
   });
 
@@ -2932,11 +2959,11 @@ function selfTest() {
       },
       speechApplication: { enabled: true, status: "enabled-awaiting-native-speech-text" }
     });
-    const unreviewed = compile("अग्निः", [unreviewedDirectEntry]);
-    check("unreviewed-unverified-unprofiled-entry-can-apply", unreviewed.speechText === "अग्नि" && unreviewed.modified);
-    check("direct-application-retains-unverified-provenance", unreviewed.appliedRules.length === 1 &&
-      unreviewed.appliedRules[0].source.primarySourceVerified === false &&
-      unreviewed.appliedRules[0].voiceProfile.testStatus === "not-tested");
+    const unreviewed = compile("अग्निः", [unreviewedDirectEntry], { allowExperimentalLexiconEntries: false });
+    check("unreviewed-unverified-unprofiled-entry-is-blocked", unreviewed.speechText === "अग्निः" && !unreviewed.modified);
+    check("unreviewed-entry-emits-review-warning", unreviewed.warnings.some(item =>
+      item.code === "LEXICON_ENTRY_NOT_COMPILER_READY" &&
+      item.details && item.details.reasons.includes("primary-source-or-review-not-verified")));
     check("explicit-authorization-diagnostics", getCompilerDiagnostics(unreviewed).policy.onlyReviewedEntries === false &&
       getCompilerDiagnostics(unreviewed).policy.primarySourceRequired === false &&
       getCompilerDiagnostics(unreviewed).policy.explicitSpeechAuthorizationRequired === true);
