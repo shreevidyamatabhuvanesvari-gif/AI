@@ -5377,16 +5377,18 @@ export async function mountIndexTts(options = {}) {
     .map(([key]) => key);
   if (missing.length) throw new Error("Index TTS UI में आवश्यक तत्व अनुपस्थित हैं: " + missing.join(", "));
 
-  const engine = TtsEngine.createTtsEngine({
+  const engineFactory = typeof options.createEngine === "function"
+    ? options.createEngine : TtsEngine.createTtsEngine;
+  const engine = engineFactory({
     target: win,
     defaultBackend: "native",
     defaultLanguage: "hi",
     nativeVoiceDiscoveryTimeoutMs: 1600
   });
   const state = {
-    voices: [], selectedVoice: null, active: false, paused: false,
+    voices: [], selectedVoice: null, active: false, paused: false, starting: false,
     index: 0, lines: [], generation: 0, initialized: false, destroyed: false,
-    removeVoiceListener: null
+    voiceRefreshGeneration: 0, removeVoiceListener: null
   };
   const status = (message, warning = false) => {
     ui.status.textContent = String(message || "");
@@ -5395,7 +5397,11 @@ export async function mountIndexTts(options = {}) {
   const languageForVoice = voice => String(voice && voice.lang || "").toLowerCase().startsWith("sa") ? "sa" : "hi";
   const dispatchState = () => {
     doc.dispatchEvent(new win.CustomEvent("ai-index-tts-statechange", {
-      detail: { speaking: state.active, paused: state.paused }
+      detail: {
+        speaking: state.active || state.starting,
+        paused: state.paused,
+        starting: state.starting
+      }
     }));
   };
   const dispatchFinished = message => {
@@ -5411,18 +5417,27 @@ export async function mountIndexTts(options = {}) {
       : "पाठ पूर्वावलोकन";
   };
   const updateButtons = () => {
-    ui.speak.disabled = !state.initialized || !state.voices.length || state.active;
-    ui.pause.disabled = !state.active || state.paused;
+    ui.speak.disabled = !state.initialized || !state.selectedVoice || state.active || state.starting;
+    ui.pause.disabled = !state.active || state.paused || state.starting;
     ui.resume.disabled = !state.active || !state.paused;
-    ui.stop.disabled = !state.active;
+    ui.stop.disabled = !(state.active || state.starting);
   };
   async function refreshVoices() {
     if (state.destroyed) return;
+    const refreshToken = ++state.voiceRefreshGeneration;
+    const previousVoice = state.selectedVoice;
     let voices = [];
-    try { voices = await engine.getVoices({ backendId: "native" }); }
-    catch (error) { status("स्थानीय Voice सूची उपलब्ध नहीं: " + error.message, true); }
-    state.voices = Array.isArray(voices) ? voices.filter(v => v && v.localService === true) : [];
-    const oldKey = ui.voice.value;
+    try {
+      voices = await engine.getVoices({ backendId: "native" });
+    } catch (error) {
+      if (refreshToken !== state.voiceRefreshGeneration || state.destroyed) return;
+      status("स्थानीय Voice सूची उपलब्ध नहीं: " + error.message, true);
+    }
+    if (refreshToken !== state.voiceRefreshGeneration || state.destroyed) return;
+    state.voices = Array.isArray(voices)
+      ? voices.filter(v => v && v.localService === true &&
+          /^(hi|sa)(?:[-_]|$)/i.test(String(v.lang || "")))
+      : [];
     ui.voice.replaceChildren();
     state.voices.forEach((voice,index) => {
       const option = doc.createElement("option");
@@ -5431,8 +5446,12 @@ export async function mountIndexTts(options = {}) {
       ui.voice.appendChild(option);
     });
     if (state.voices.length) {
-      const exactOldIndex = Number(oldKey);
-      const chosen = Number.isInteger(exactOldIndex) && state.voices[exactOldIndex] ? exactOldIndex : 0;
+      const identityMatch = previousVoice
+        ? state.voices.findIndex(voice =>
+            (previousVoice.voiceURI && voice.voiceURI === previousVoice.voiceURI) ||
+            (voice.name === previousVoice.name && voice.lang === previousVoice.lang))
+        : -1;
+      const chosen = identityMatch >= 0 ? identityMatch : 0;
       ui.voice.value = String(chosen);
       state.selectedVoice = state.voices[chosen];
       status("स्थानीय Hindi/Sanskrit आवाज़ें: " + state.voices.length + "। Voice का वास्तविक स्वर और उच्चारण सुनकर जाँचें।");
@@ -5462,8 +5481,9 @@ export async function mountIndexTts(options = {}) {
     status("पंक्ति " + (state.index + 1) + " / " + state.lines.length + " पढ़ी जा रही है।");
     const voice = state.selectedVoice;
     const language = languageForVoice(voice);
+    let outcome;
     try {
-      await engine.speak(current, {
+      outcome = await engine.speak(current, {
         backendId: "native",
         voice,
         language,
@@ -5481,12 +5501,26 @@ export async function mountIndexTts(options = {}) {
       return;
     }
     if (generation !== state.generation || state.destroyed || !state.active || state.paused) return;
+    if (outcome && ["cancelled","canceled"].includes(String(outcome.status || "").toLowerCase())) {
+      state.active = false;
+      state.paused = false;
+      state.starting = false;
+      dispatchState();
+      updateButtons();
+      status("Native TTS ने वाचन रोक दिया; शेष पंक्तियाँ आगे नहीं पढ़ी गईं।", true);
+      dispatchFinished("Native TTS ने वाचन रोक दिया।");
+      return;
+    }
     state.index += 1;
     void speakNext(generation);
   }
   async function start() {
     if (!state.initialized) {
       status("Native TTS Engine तैयार नहीं है।", true);
+      return;
+    }
+    if (state.starting) {
+      status("वाचन शुरू होने की प्रक्रिया पहले से चल रही है।", true);
       return;
     }
     const lines = ui.input.value.split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
@@ -5503,17 +5537,36 @@ export async function mountIndexTts(options = {}) {
     const generation = state.generation;
     state.active = false;
     state.paused = false;
-    try { await engine.cancel(); } catch (_) {}
+    state.starting = true;
+    dispatchState();
+    updateButtons();
+    try {
+      await engine.cancel();
+    } catch (error) {
+      if (generation !== state.generation || state.destroyed) return;
+      state.starting = false;
+      dispatchState();
+      updateButtons();
+      const message = "पिछला वाचन सुरक्षित रूप से बंद नहीं हो सका; नया वाचन शुरू नहीं किया गया। " +
+        (error && error.message ? error.message : "");
+      status(message, true);
+      dispatchFinished(message);
+      return;
+    }
+    if (generation !== state.generation || state.destroyed) return;
     state.lines = lines;
     state.index = 0;
+    state.starting = false;
     state.active = true;
     dispatchState();
     updateButtons();
     void speakNext(generation);
   }
   async function pause() {
-    if (!state.active || state.paused) return;
+    if (!state.active || state.paused || state.starting) return;
+    const generation = state.generation;
     const paused = await engine.pause();
+    if (generation !== state.generation || !state.active || state.destroyed) return;
     if (paused) {
       state.paused = true;
       dispatchState();
@@ -5525,7 +5578,9 @@ export async function mountIndexTts(options = {}) {
   }
   async function resume() {
     if (!state.active || !state.paused) return;
+    const generation = state.generation;
     const resumed = await engine.resume();
+    if (generation !== state.generation || !state.active || state.destroyed) return;
     if (resumed) {
       state.paused = false;
       dispatchState();
@@ -5536,12 +5591,15 @@ export async function mountIndexTts(options = {}) {
     }
   }
   async function stop(message = "वाचन समाप्त किया गया।") {
-    if (!state.active && !state.paused) return;
+    if (!state.active && !state.paused && !state.starting) return;
     state.generation += 1;
     state.active = false;
     state.paused = false;
+    state.starting = false;
     dispatchState();
-    try { await engine.cancel(); } catch (_) {}
+    try { await engine.cancel(); } catch (error) {
+      status("वाचन रोकने में समस्या: " + (error && error.message ? error.message : "Native TTS त्रुटि"), true);
+    }
     updateButtons();
     status(message, true);
     dispatchFinished(message);
@@ -5568,6 +5626,7 @@ export async function mountIndexTts(options = {}) {
     if (state.selectedVoice) {
       try { engine.setLanguage(languageForVoice(state.selectedVoice)); } catch (_) {}
     }
+    updateButtons();
   };
   ui.voice.addEventListener("change", onVoiceChange, true);
   const onVoicesChanged = () => { win.setTimeout(() => { void refreshVoices(); }, 0); };
@@ -5584,7 +5643,8 @@ export async function mountIndexTts(options = {}) {
       throw new Error("Pronunciation/G2P/Compiler Self-Test सफल नहीं हुआ; सुरक्षित रूप से Engine बंद रखा गया।");
     }
     await refreshVoices();
-    if (!state.voices.length) state.initialized = false;
+    // Engine readiness is independent of voice enumeration. A later voiceschanged
+    // event may load local voice data and should be able to enable speech.
     updateButtons();
     if (state.initialized && ui.input.value.trim()) {
       const first = ui.input.value.split(/\r?\n/u).map(line => line.trim()).filter(Boolean)[0] || "";
@@ -5601,6 +5661,7 @@ export async function mountIndexTts(options = {}) {
     engine,
     getStatus: () => Object.freeze({
       initialized: state.initialized, speaking: state.active, paused: state.paused,
+      starting: state.starting,
       localVoiceCount: state.voices.length,
       mode: "local-native-speech-with-sanskrit-analysis-and-validated-compiler"
     }),
@@ -5613,12 +5674,19 @@ export async function mountIndexTts(options = {}) {
       if (state.destroyed) return;
       state.destroyed = true;
       state.generation += 1;
+      state.active = false;
+      state.paused = false;
+      state.starting = false;
+      dispatchState();
       for (const remove of removeHandlers) remove();
       ui.voice.removeEventListener("change", onVoiceChange, true);
       if (removeEngineVoiceListener) removeEngineVoiceListener();
       try { await engine.cancel(); } catch (_) {}
-      await engine.dispose();
-      indexMounts.delete(doc);
+      try {
+        await engine.dispose();
+      } finally {
+        indexMounts.delete(doc);
+      }
     }
   });
   indexMounts.set(doc,{publicApi});
