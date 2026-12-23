@@ -3146,42 +3146,121 @@ function validateEngineCompilerOutput(compiled, originalText) {
 }
 
 
-const NATIVE_SANSKRIT_SPEECH_PLAN_VERSION = "1.0.0";
-const NATIVE_SANSKRIT_SPEECH_PATTERN = /(॥\s*[०-९0-9]+\s*॥)|विनोदमद्भुतं|भुजङ्ग/gu;
+const NATIVE_SANSKRIT_SPEECH_PLAN_VERSION = "1.1.0";
+const NATIVE_SANSKRIT_SPEECH_PATTERN = /(॥\s*[०-९0-9]+\s*॥)|भुजङ्ग/gu;
+const NATIVE_WORD_BOUNDARY_PATTERN = /^[\s\p{P}]$/u;
 function buildNativeSanskritSpeechPlan(sourceText, options = {}) {
-  if(typeof sourceText!=="string")throw new TtsEngineError("Native Sanskrit speech plan के लिए sourceText string आवश्यक है।","INVALID_NATIVE_SPEECH_SOURCE");
-  const settings=options&&typeof options==="object"&&!Array.isArray(options)?options:{};
-  const backendType=String(settings.backendType||"native"),enabled=backendType==="native"&&settings.enabled!==false;
-  const sourceIndexMap=[],counts=new Map();let sourceCursor=0,nativeSpeechText="";
-  const append=(value,mapIndex)=>{if(!value)return;nativeSpeechText+=value;for(let i=0;i<value.length;i++)sourceIndexMap.push(mapIndex(i));};
-  const appendSource=(start,end)=>append(sourceText.slice(start,end),i=>start+i);
-  const count=id=>counts.set(id,(counts.get(id)||0)+1);
-  if(enabled){
-    NATIVE_SANSKRIT_SPEECH_PATTERN.lastIndex=0;let match;
-    while((match=NATIVE_SANSKRIT_SPEECH_PATTERN.exec(sourceText))!==null){
-      const start=match.index,matchedText=match[0];appendSource(sourceCursor,start);
-      if(matchedText.startsWith("॥")){append("।",()=>start);count("omit-editorial-verse-number");}
-      else if(matchedText==="विनोदमद्भुतं"){
-        const prefix=matchedText.slice(0,-1);append(prefix,i=>start+i);
-        append("म्",()=>start+matchedText.length-1);count("vinodamadbhutam-anusvara-realization");
-      }else if(matchedText==="भुजङ्ग"){
-        const firstAkshara="भु";append(firstAkshara,i=>start+i);
-        append(" ",()=>start+firstAkshara.length);
-        append(matchedText.slice(firstAkshara.length),i=>start+firstAkshara.length+i);
-        count("bhujanga-ja-akshara-boundary");
-      }
-      sourceCursor=start+matchedText.length;
-    }
-    NATIVE_SANSKRIT_SPEECH_PATTERN.lastIndex=0;
+  if (typeof sourceText !== "string") {
+    throw new TtsEngineError("Native Sanskrit speech plan के लिए sourceText string आवश्यक है।", "INVALID_NATIVE_SPEECH_SOURCE");
   }
-  appendSource(sourceCursor,sourceText.length);sourceIndexMap.push(sourceText.length);
-  const appliedRules=Array.from(counts,([ruleId,countValue])=>Object.freeze({ruleId,count:countValue}));
-  const result=Object.freeze({version:NATIVE_SANSKRIT_SPEECH_PLAN_VERSION,sourceText,nativeSpeechText,
-    modified:nativeSpeechText!==sourceText,enabled,backendType,appliedRules:Object.freeze(appliedRules),
-    sourceIndexMap:Object.freeze(sourceIndexMap)});
-  const validation=validateNativeSanskritSpeechPlan(result,sourceText);
-  if(!validation.valid)throw new TtsEngineError("Native Sanskrit speech plan का source-map validation विफल हुआ।",
-    "NATIVE_SPEECH_PLAN_INVALID",{errors:validation.errors});
+  const settings = options && typeof options === "object" && !Array.isArray(options) ? options : {};
+  const backendType = String(settings.backendType || "native");
+  const enabled = backendType === "native" && settings.enabled !== false;
+  const sourceIndexMap = [];
+  const counts = new Map();
+  let nativeSpeechText = "";
+  const append = (value, mapIndex) => {
+    if (!value) return;
+    nativeSpeechText += value;
+    for (let i = 0; i < value.length; i++) sourceIndexMap.push(mapIndex(i));
+  };
+  const appendSource = (from, to) => append(sourceText.slice(from, to), i => from + i);
+  const count = id => counts.set(id, (counts.get(id) || 0) + 1);
+
+  if (enabled) {
+    const events = [];
+    NATIVE_SANSKRIT_SPEECH_PATTERN.lastIndex = 0;
+    let match;
+    while ((match = NATIVE_SANSKRIT_SPEECH_PATTERN.exec(sourceText)) !== null) {
+      events.push({
+        start: match.index,
+        end: match.index + match[0].length,
+        kind: match[0].startsWith("॥") ? "editorial-verse-number" : "bhujanga-ja-boundary"
+      });
+    }
+    NATIVE_SANSKRIT_SPEECH_PATTERN.lastIndex = 0;
+
+    let g2pAnalysis = settings.g2pAnalysis;
+    if (!g2pAnalysis || g2pAnalysis.originalText !== sourceText ||
+        !Array.isArray(g2pAnalysis.phonemeSequence)) {
+      try { g2pAnalysis = analyzeSanskritG2P(sourceText); }
+      catch (_) { g2pAnalysis = null; }
+    }
+    const hasVedicAccentContext = Boolean(g2pAnalysis && g2pAnalysis.vedicAnalysis &&
+      Number(g2pAnalysis.vedicAnalysis.vedicMarkCount) > 0);
+
+    // G2P tokens identify anusvara graphemes. Expand only word-final U+0902;
+    // internal anusvara and branch-marked Vedic material remain unchanged.
+    if (g2pAnalysis && Array.isArray(g2pAnalysis.phonemeSequence) && !hasVedicAccentContext) {
+      const codePoints = Array.from(sourceText);
+      const utf16Offsets = new Array(codePoints.length + 1);
+      let utf16Offset = 0;
+      for (let i = 0; i < codePoints.length; i++) {
+        utf16Offsets[i] = utf16Offset;
+        utf16Offset += codePoints[i].length;
+      }
+      utf16Offsets[codePoints.length] = utf16Offset;
+
+      for (const token of g2pAnalysis.phonemeSequence) {
+        if (!token || token.type !== "anusvara") continue;
+        const codePointIndex = Number(token.startCodePointIndex);
+        if (!Number.isInteger(codePointIndex) || codePointIndex < 0 ||
+            codePointIndex >= codePoints.length || codePoints[codePointIndex] !== "ं") continue;
+        const nextCodePoint = codePoints[codePointIndex + 1];
+        if (nextCodePoint !== undefined && !NATIVE_WORD_BOUNDARY_PATTERN.test(nextCodePoint)) continue;
+        events.push({
+          start: utf16Offsets[codePointIndex],
+          end: utf16Offsets[codePointIndex + 1],
+          kind: "word-final-anusvara"
+        });
+      }
+    }
+
+    events.sort((a, b) => a.start - b.start || a.end - b.end);
+    let sourceCursor = 0;
+    for (const event of events) {
+      if (event.start < sourceCursor) continue;
+      appendSource(sourceCursor, event.start);
+      const matchedText = sourceText.slice(event.start, event.end);
+      if (event.kind === "editorial-verse-number") {
+        append("।", () => event.start);
+        count("omit-editorial-verse-number");
+      } else if (event.kind === "bhujanga-ja-boundary") {
+        const firstAkshara = "भु";
+        append(firstAkshara, i => event.start + i);
+        append(" ", () => event.start + firstAkshara.length);
+        append(matchedText.slice(firstAkshara.length), i => event.start + firstAkshara.length + i);
+        count("bhujanga-ja-akshara-boundary");
+      } else if (event.kind === "word-final-anusvara") {
+        // Audio-only spelling. Both output units map to the immutable source mark.
+        append("म्", () => event.start);
+        count("word-final-anusvara-to-m");
+      }
+      sourceCursor = event.end;
+    }
+    appendSource(sourceCursor, sourceText.length);
+  } else {
+    appendSource(0, sourceText.length);
+  }
+
+  sourceIndexMap.push(sourceText.length);
+  const appliedRules = Array.from(counts, ([ruleId, countValue]) =>
+    Object.freeze({ ruleId, count: countValue }));
+  const result = Object.freeze({
+    version: NATIVE_SANSKRIT_SPEECH_PLAN_VERSION,
+    sourceText,
+    nativeSpeechText,
+    modified: nativeSpeechText !== sourceText,
+    enabled,
+    backendType,
+    appliedRules: Object.freeze(appliedRules),
+    sourceIndexMap: Object.freeze(sourceIndexMap)
+  });
+  const validation = validateNativeSanskritSpeechPlan(result, sourceText);
+  if (!validation.valid) {
+    throw new TtsEngineError("Native Sanskrit speech plan का source-map validation विफल हुआ।",
+      "NATIVE_SPEECH_PLAN_INVALID", { errors: validation.errors });
+  }
   return result;
 }
 function validateNativeSanskritSpeechPlan(plan,sourceText){
@@ -3807,6 +3886,20 @@ function selfTest() {
   add("native-speech-plan-preserves-compiler-source",nativePlan.sourceText===nativePlanSource&&nativePlan.modified===true&&validateNativeSanskritSpeechPlan(nativePlan,nativePlanSource).valid);
   add("native-speech-plan-keeps-ja-in-bhujanga",nativePlan.nativeSpeechText.includes("भु जङ्गतुङ्गमालिकाम्")&&!nativePlan.nativeSpeechText.includes("भुजङ्गतुङ्गमालिकाम्"));
   add("native-speech-plan-realizes-reported-anusvara",nativePlan.nativeSpeechText.includes("विनोदमद्भुतम् बिभर्तु")&&!nativePlan.nativeSpeechText.includes("विनोदमद्भुतं बिभर्तु"));
+  const wordFinalAnusvaraSource="गतिं देहिनां लक्ष्मीं रथगजेन्द्रतुरङ्गयुक्तां";
+  const wordFinalAnusvaraPlan=buildNativeSanskritSpeechPlan(wordFinalAnusvaraSource,{backendType:"native"});
+  add("native-speech-plan-realizes-general-word-final-anusvara",
+    wordFinalAnusvaraPlan.nativeSpeechText==="गतिम् देहिनाम् लक्ष्मीम् रथगजेन्द्रतुरङ्गयुक्ताम्"&&
+    wordFinalAnusvaraPlan.sourceText===wordFinalAnusvaraSource);
+  const internalAnusvaraSource="संकल्पः";
+  add("native-speech-plan-preserves-internal-anusvara",
+    buildNativeSanskritSpeechPlan(internalAnusvaraSource,{backendType:"native"}).nativeSpeechText===internalAnusvaraSource);
+  add("native-speech-plan-realizes-anusvara-before-punctuation",
+    buildNativeSanskritSpeechPlan("गतिं।",{backendType:"native"}).nativeSpeechText==="गतिम्।");
+  add("native-speech-plan-maps-expanded-anusvara-to-original-source",
+    (()=>{const plan=wordFinalAnusvaraPlan;const mark=wordFinalAnusvaraSource.indexOf("ं");const nasal=plan.nativeSpeechText.indexOf("म्");return nasal>=0&&plan.sourceIndexMap[nasal]===mark&&plan.sourceIndexMap[nasal+1]===mark;})());
+  add("native-speech-plan-keeps-vedic-accented-anusvara-unmodified",
+    buildNativeSanskritSpeechPlan("अ॑ गतिं",{backendType:"native"}).nativeSpeechText==="अ॑ गतिं");
   add("native-speech-plan-does-not-speak-editorial-number",!/॥\s*[०-९0-9]+\s*॥/u.test(nativePlan.nativeSpeechText));
   add("native-speech-plan-source-map-is-monotonic",nativePlan.sourceIndexMap.length===nativePlan.nativeSpeechText.length+1&&
     nativePlan.sourceIndexMap[nativePlan.sourceIndexMap.length-1]===nativePlanSource.length&&nativePlan.sourceIndexMap.every((v,i,a)=>i===0||v>=a[i-1]));
@@ -5001,8 +5094,10 @@ function createTtsEngine(options = {}) {
     const fallbackRules = compilerValidation.valid && Array.isArray(compilerOutput.warnings)
       ? compilerOutput.warnings : Object.freeze([]);
     const nativeSpeechPlan=buildNativeSanskritSpeechPlan(text,{
-      backendType:prepOptions.backendType||"native",enabled:prepOptions.nativeSpeechCorrections!==false
-    });
+      backendType:prepOptions.backendType||"native",
+      enabled:prepOptions.nativeSpeechCorrections!==false,
+      g2pAnalysis
+    });;
     const nativeSpeechPlanValidation=validateNativeSanskritSpeechPlan(nativeSpeechPlan,text);
     if(!nativeSpeechPlanValidation.valid)throw new TtsEngineError(
       "Native speech representation validation विफल हुआ।","NATIVE_SPEECH_PLAN_INVALID",{errors:nativeSpeechPlanValidation.errors});
