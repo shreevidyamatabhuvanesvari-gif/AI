@@ -3348,7 +3348,6 @@ function createNativeBackend(host, resumeConfirmationTimeoutMs) {
       }
     }
     if (!selected) {
-    if (!selected) {
       throw new TtsEngineError(
         "कोई Voice स्वतः नहीं चुनी जाएगी। पहले अपनी सुनी-परखी स्थानीय महिला Voice चुनें।",
         "NATIVE_VOICE_SELECTION_REQUIRED"
