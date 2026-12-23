@@ -530,6 +530,63 @@
     #media-preview.stage:fullscreen #fullscreen-play,
     #media-preview.stage:-webkit-full-screen #fullscreen-play { display:none !important; visibility:hidden !important; }
 
+    /* ChatGPT-inspired, mobile-first chat surface. Existing workspace and TTS styles remain untouched. */
+    .chat-view[hidden]{display:none!important}
+    body.chat-mode{background:#fff;color:#202123}
+    body.chat-mode .topbar{display:none}
+    body.chat-mode main.shell{width:100%;max-width:none;margin:0;padding:0}
+    body.chat-mode .chat-view{position:relative;display:flex;flex-direction:column;width:100%;height:100dvh;min-height:480px;overflow:hidden;background:#fff;color:#202123}
+    .chat-appbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:64px;padding:10px 18px;background:rgba(255,255,255,.96)}
+    .chat-appbar-title{font-size:1.12rem;font-weight:650;letter-spacing:-.025em}
+    .chat-icon-button{display:grid;width:46px;height:46px;flex:0 0 46px;place-items:center;border:0;border-radius:50%;background:#f5f5f5;color:#202123;cursor:pointer}
+    .chat-icon-button svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+    .chat-icon-button:active,.chat-suggestion:active{background:#e9e9e9}
+    .chat-drawer{position:absolute;z-index:40;top:62px;left:12px;width:min(310px,calc(100vw - 24px));max-height:calc(100dvh - 85px);overflow:auto;padding:14px;border:1px solid #e8e8e8;border-radius:18px;background:#fff;box-shadow:0 12px 40px rgba(0,0,0,.15)}
+    .chat-drawer[hidden]{display:none}
+    .chat-drawer-heading{margin:8px 8px 7px;color:#777;font-size:.74rem;font-weight:700}
+    .chat-drawer button{display:block;width:100%;padding:11px 10px;border:0;border-radius:10px;background:transparent;color:#202123;text-align:left;font-size:.9rem;cursor:pointer}
+    .chat-drawer button:active{background:#f1f1f1}
+    .chat-drawer-danger{color:#b42318!important}
+    .chat-history-label{display:block;margin:8px;color:#777;font-size:.75rem}
+    .chat-drawer select{width:100%;min-height:42px;padding:8px;border:1px solid #ddd;border-radius:10px;background:white;color:#202123}
+    .chat-storage-status{margin:10px 8px 4px;color:#777;font-size:.7rem;line-height:1.5}
+    .chat-welcome{display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px 22px 15px;text-align:center}
+    .chat-welcome[hidden]{display:none}
+    .chat-welcome-mark{display:grid;width:44px;height:44px;place-items:center;border:1px solid #e7e7e7;border-radius:50%;color:#333;font-size:1.45rem}
+    .chat-welcome h1{max-width:560px;margin:0;color:#252525;font-size:clamp(1.25rem,4.6vw,1.65rem);font-weight:550;line-height:1.35;letter-spacing:-.035em}
+    body.chat-mode .chat-stream{display:flex;flex:1;flex-direction:column;gap:20px;width:min(100%,780px);min-height:0;max-height:none;overflow-y:auto;margin:0 auto;padding:22px 20px 28px;border:0;background:transparent}
+    body.chat-mode .chat-stream:empty{display:none}
+    body.chat-mode .message{max-width:88%;padding:13px 16px;border:0;border-radius:20px;background:#f4f4f4;color:#202123;font-size:.98rem;line-height:1.65;white-space:pre-wrap}
+    body.chat-mode .message.user{align-self:flex-end;border-radius:20px 20px 5px 20px;background:#f4f4f4}
+    body.chat-mode .message.brain{align-self:flex-start;padding-left:0;background:transparent}
+    body.chat-mode .message-meta{margin-top:7px;color:#777;font-size:.67rem}
+    .chat-bottom-area{position:sticky;bottom:0;z-index:20;width:min(100%,780px);margin:0 auto;padding:10px 16px max(12px,env(safe-area-inset-bottom));background:linear-gradient(180deg,rgba(255,255,255,0),#fff 18%)}
+    .chat-suggestions{display:grid;gap:9px;margin:0 0 13px}
+    .chat-suggestion{display:flex;align-items:center;gap:13px;min-height:57px;padding:10px 13px;border:0;border-radius:14px;background:transparent;color:#555;text-align:left;font-size:.93rem;cursor:pointer}
+    .chat-suggestion:hover{background:#f7f7f7}
+    .suggestion-icon{display:grid;width:28px;height:28px;place-items:center;color:#555;font-size:1.3rem}
+    body.chat-mode .chat-compose{display:flex;align-items:flex-end;gap:7px;min-height:62px;padding:8px 9px;border:1px solid #e8e8e8;border-radius:30px;background:#f7f7f7;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+    body.chat-mode .chat-compose textarea{flex:1;min-width:0;min-height:42px;max-height:140px;margin:0;padding:10px 5px;border:0;outline:0;resize:none;background:transparent;color:#202123;font-size:1rem;line-height:1.4}
+    body.chat-mode .chat-compose textarea:focus{outline:0}
+    body.chat-mode .chat-compose textarea::placeholder{color:#888}
+    .chat-add-button{width:39px;height:39px;flex-basis:39px;background:transparent;font-size:1.75rem;font-weight:300}
+    .chat-mic-button{width:39px;height:39px;flex-basis:39px;background:transparent}
+    .chat-send-button{display:grid;width:42px;height:42px;flex:0 0 42px;place-items:center;border:0;border-radius:50%;background:#0b84f3;color:#fff;cursor:pointer}
+    .chat-send-button svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+    .chat-disclaimer{margin:8px 0 0;color:#888;text-align:center;font-size:.65rem;line-height:1.4}
+    .chat-attachment-note,.chat-conversation-status{width:min(100%,780px);margin:0 auto;padding:0 20px 5px;color:#777;font-size:.68rem}
+    .chat-attachment-note[hidden]{display:none}
+    @media(min-width:700px){
+      body.chat-mode .chat-view{min-height:600px}
+      .chat-bottom-area{padding-right:24px;padding-left:24px}
+      .chat-suggestions{grid-template-columns:1fr 1fr}
+    }
+    @media(max-width:420px){
+      .chat-appbar{min-height:58px;padding:7px 13px}
+      .chat-icon-button{width:42px;height:42px;flex-basis:42px}
+      .chat-bottom-area{padding-right:12px;padding-left:12px}
+      body.chat-mode .chat-stream{padding-right:15px;padding-left:15px}
+    }
   </style>
 </head>
 <body>
@@ -675,40 +732,60 @@
       </section>
     </section>
 
-    <section class="view" id="view-chat" hidden aria-labelledby="chat-title">
-      <div class="hero">
-        <div><span class="eyebrow">स्थानीय संवाद</span><h1 id="chat-title">चैट</h1><p class="sub">यह प्रारंभिक Chat Page सीमित नियम-आधारित गणना, अभिवादन और App Navigation समझता है। सामान्य Neural AI अभी स्थापित नहीं है।</p></div>
+    <section class="view chat-view" id="view-chat" hidden aria-labelledby="chat-title">
+      <header class="chat-appbar">
+        <button class="chat-icon-button" id="chat-menu-button" type="button" aria-label="मेन्यू खोलें" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <div class="chat-appbar-title" id="chat-title">ChatGPT</div>
+        <button class="chat-icon-button" id="new-chat" type="button" aria-label="नया चैट शुरू करें">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h8M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>
+        </button>
+      </header>
+
+      <aside class="chat-drawer" id="chat-drawer" hidden aria-label="चैट मेन्यू">
+        <div class="chat-drawer-heading">आपका कार्यक्षेत्र</div>
+        <button type="button" data-view="workspace">⌂ कार्यस्थल</button>
+        <button type="button" data-view="brain">◈ Main Brain</button>
+        <button type="button" data-view="capabilities">≋ फीचर स्थिति</button>
+        <div class="chat-drawer-heading">बातचीत</div>
+        <label class="chat-history-label" for="history-select">पुरानी बातचीत</label>
+        <select id="history-select"><option value="">वर्तमान संवाद</option></select>
+        <button type="button" id="save-chat">वर्तमान चैट सुरक्षित करें</button>
+        <button type="button" id="delete-chat" class="chat-drawer-danger">वर्तमान चैट हटाएँ</button>
+        <p id="chat-storage-status" class="chat-storage-status" role="status">स्थानीय Storage की जाँच जारी है।</p>
+      </aside>
+
+      <div class="chat-welcome" id="chat-welcome">
+        <div class="chat-welcome-mark" aria-hidden="true">✳</div>
+        <h1>आज मैं आपकी किस प्रकार सहायता कर सकती हूँ?</h1>
       </div>
-      <div class="chat-layout">
-        <section class="panel chat-main" aria-label="चैट संवाद">
-          <div class="chat-head">
-            <div><h2 style="margin:0">नया संवाद</h2><span class="muted small" id="conversation-status">संदेश Browser में स्थानीय रूप से सुरक्षित होते हैं।</span></div>
-            <button type="button" class="btn gold" id="new-chat">＋ नया संवाद</button>
-          </div>
-          <div class="chat-stream" id="chat-stream" role="log" aria-live="polite" aria-relevant="additions">
-            <article class="message brain">नमस्ते! मैं इस App का प्रारंभिक स्थानीय Symbolic Engine हूँ। आप गणना पूछ सकती हैं, Main Brain की स्थिति देख सकती हैं या चैट से App के मुख्य पेज खोल सकती हैं।<span class="message-meta">स्थानीय नियम-आधारित उत्तर</span></article>
-          </div>
-          <form id="chat-form" class="chat-compose">
-            <label class="field" for="chat-input" style="min-width:0">अपना संदेश लिखें
-              <textarea id="chat-input" maxlength="6000" rows="2" placeholder="उदाहरण: 125 + 275 कितना होगा?"></textarea>
-            </label>
-            <button class="btn primary" id="send-button" type="submit">भेजें ↑</button>
-          </form>
-          <p class="chat-warning">सत्यता स्थिति: इस उत्तर प्रणाली में कोई Neural Model या बाहरी AI API उपयोग नहीं हो रही है। असमर्थित प्रश्नों पर यह अपनी सीमा बताएगी।</p>
-        </section>
-        <aside class="panel chat-side" aria-label="स्थानीय संवाद नियंत्रण">
-          <div>
-            <h3>स्थानीय संवाद</h3>
-            <p class="muted small">इस Browser के Local Storage में हाल के संवाद।</p>
-            <label class="field" for="history-select">पुरानी बातचीत
-              <select id="history-select"><option value="">वर्तमान संवाद</option></select>
-            </label>
-          </div>
-          <button class="btn" id="save-chat" type="button">अभी सुरक्षित करें</button>
-          <button class="btn danger" id="delete-chat" type="button">वर्तमान संवाद हटाएँ</button>
-          <div id="chat-storage-status" class="status warn" role="status">स्थानीय Storage की जाँच जारी है।</div>
-        </aside>
+      <div class="chat-stream" id="chat-stream" role="log" aria-live="polite" aria-relevant="additions" aria-label="संदेश"></div>
+
+      <div class="chat-bottom-area">
+        <div class="chat-suggestions" id="chat-suggestions">
+          <button type="button" class="chat-suggestion" data-chat-prompt="मुझे एक सुंदर और मौलिक विचार लिखने में सहायता करें।">
+            <span class="suggestion-icon">✎</span><span>लिखें या एडिट करें</span>
+          </button>
+          <button type="button" class="chat-suggestion" data-chat-prompt="मुझे इमेज या स्टिकर बनाने के लिए एक विचार तैयार करना है।">
+            <span class="suggestion-icon">▧</span><span>इमेज या स्टिकर क्रिएट करें</span>
+          </button>
+        </div>
+        <form id="chat-form" class="chat-compose">
+          <button class="chat-icon-button chat-add-button" id="chat-attach-button" type="button" aria-label="अटैचमेंट विकल्प">＋</button>
+          <input id="chat-attachment-input" type="file" accept="image/*" hidden>
+          <textarea id="chat-input" maxlength="6000" rows="1" placeholder="ChatGPT से पूछें" aria-label="अपना संदेश लिखें"></textarea>
+          <button class="chat-icon-button chat-mic-button" id="chat-mic-button" type="button" aria-label="आवाज़ से लिखें">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="13" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7"/></svg>
+          </button>
+          <button class="chat-send-button" id="send-button" type="submit" aria-label="संदेश भेजें">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 14-7-4.5 14-3-5-6.5-2Z"/><path d="m11.5 14 4-5"/></svg>
+          </button>
+        </form>
+        <p class="chat-disclaimer">यह स्थानीय प्रारंभिक चैट है। उत्तर इसकी उपलब्ध क्षमताओं तक सीमित हैं।</p>
       </div>
+      <p class="chat-attachment-note" id="chat-attachment-note" hidden></p>
+      <p class="chat-conversation-status" id="conversation-status">संदेश इस Browser में स्थानीय रूप से सुरक्षित होते हैं।</p>
     </section>
 
     <section class="view" id="view-brain" hidden aria-labelledby="brain-title">
@@ -799,7 +876,9 @@
         const target = $("view-" + name);
         if (!target) return;
         state.view = name;
+        document.body.classList.toggle("chat-mode", name === "chat");
         document.querySelectorAll(".view").forEach(function (view) { view.hidden = view !== target; });
+        if (name !== "chat") $("chat-drawer").hidden = true;
         document.querySelectorAll(".nav [data-view]").forEach(function (button) {
           if (button.dataset.view === name) button.setAttribute("aria-current", "page");
           else button.removeAttribute("aria-current");
@@ -1008,15 +1087,11 @@
         stream.replaceChildren();
         const item = currentConversation();
         if (!item || !item.messages.length) {
-          const welcome = document.createElement("article");
-          welcome.className = "message brain";
-          welcome.textContent = "नमस्ते! मैं इस App का प्रारंभिक स्थानीय Symbolic Engine हूँ। आप गणना पूछ सकती हैं, Main Brain की स्थिति देख सकती हैं या चैट से App के मुख्य पेज खोल सकती हैं।";
-          const meta = document.createElement("span");
-          meta.className = "message-meta";
-          meta.textContent = "स्थानीय नियम-आधारित उत्तर";
-          welcome.appendChild(meta);
-          stream.appendChild(welcome);
+          $("chat-welcome").hidden = false;
+          $("chat-suggestions").hidden = false;
         } else {
+          $("chat-welcome").hidden = true;
+          $("chat-suggestions").hidden = true;
           item.messages.forEach(function (message) { appendMessageElement(message.role, message.content, message.kind, message.time); });
         }
         stream.scrollTop = stream.scrollHeight;
@@ -1044,6 +1119,46 @@
         appendMessageElement(message.role, message.content, message.kind, message.time);
         persistConversations();
       }
+      // Chat surface controls: local navigation, optional device speech input/output, and safe attachment notice.
+      $("chat-menu-button").addEventListener("click", function () {
+        const drawer = $("chat-drawer");
+        drawer.hidden = !drawer.hidden;
+        $("chat-menu-button").setAttribute("aria-expanded", String(!drawer.hidden));
+      });
+      $("chat-drawer").querySelectorAll("[data-view]").forEach(function (button) {
+        button.addEventListener("click", function () { switchView(button.dataset.view); });
+      });
+      $("chat-attach-button").addEventListener("click", function () { $("chat-attachment-input").click(); });
+      $("chat-attachment-input").addEventListener("change", function () {
+        const file = $("chat-attachment-input").files && $("chat-attachment-input").files[0];
+        const note = $("chat-attachment-note");
+        if (!file) { note.hidden = true; return; }
+        note.textContent = "चयनित फ़ाइल: " + file.name + "। इस स्थानीय चैट में अभी इमेज समझने की सुविधा जुड़ी नहीं है।";
+        note.hidden = false;
+      });
+      document.querySelectorAll("[data-chat-prompt]").forEach(function (button) {
+        button.addEventListener("click", function () {
+          $("chat-input").value = button.dataset.chatPrompt || "";
+          $("chat-input").focus();
+        });
+      });
+      $("chat-mic-button").addEventListener("click", function () {
+        const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!Recognition) {
+          $("conversation-status").textContent = "इस Browser में Speech Recognition उपलब्ध नहीं है।";
+          return;
+        }
+        const recognition = new Recognition();
+        recognition.lang = "hi-IN";
+        recognition.interimResults = false;
+        recognition.maxAlternatives = 1;
+        recognition.onresult = function (event) {
+          const spoken = event.results && event.results[0] && event.results[0][0] ? event.results[0][0].transcript : "";
+          if (spoken) { $("chat-input").value = spoken; $("chat-input").focus(); }
+        };
+        recognition.onerror = function (event) { $("conversation-status").textContent = "आवाज़ पहचान उपलब्ध नहीं: " + event.error; };
+        recognition.start();
+      });
       $("chat-form").addEventListener("submit", function (event) {
         event.preventDefault();
         const input = $("chat-input");
@@ -1054,6 +1169,9 @@
         const result = answerFor(text);
         if (result.route) switchView(result.route);
         addMessage("brain", result.text, result.kind);
+        $("chat-welcome").hidden = true;
+        $("chat-suggestions").hidden = true;
+        $("chat-input").focus({ preventScroll: true });
       });
       $("chat-input").addEventListener("keydown", function (event) {
         if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); $("chat-form").requestSubmit(); }
