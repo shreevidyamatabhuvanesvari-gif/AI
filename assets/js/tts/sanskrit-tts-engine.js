@@ -2912,6 +2912,23 @@ function languageForVoice(voice) {
   try { return normalizeTtsLanguage(voice.lang); } catch (_) { return null; }
 }
 
+function selectPreferredNativeVoiceIndex(voices, previousVoice = null) {
+  const localVoices = Array.isArray(voices)
+    ? voices.filter(voice => voice && voice.localService === true)
+    : [];
+  if (!localVoices.length) return -1;
+  if (previousVoice && typeof previousVoice === "object") {
+    const preservedIndex = localVoices.findIndex(voice =>
+      voice === previousVoice || (
+        previousVoice.voiceURI && voice.voiceURI === previousVoice.voiceURI &&
+        voice.name === previousVoice.name && voice.lang === previousVoice.lang
+      ));
+    if (preservedIndex >= 0) return preservedIndex;
+  }
+  const systemDefaultIndex = localVoices.findIndex(voice => voice.default === true);
+  return systemDefaultIndex >= 0 ? systemDefaultIndex : 0;
+}
+
 const EVENT_NAME_PATTERN = /^[a-z][a-z0-9:_-]{0,63}$/i;
 const BACKEND_ID_PATTERN = /^[a-z][a-z0-9_-]{1,63}$/i;
 /* Future adapters must keep probe() local and side-effect free: it must not
@@ -3300,9 +3317,15 @@ function createNativeBackend(host, resumeConfirmationTimeoutMs) {
       const localVoices = voices.filter(voice => voice && voice.localService === true);
       const language = String(options.lang || "hi-IN").toLowerCase();
       const baseLanguage = language.split("-")[0];
-      selected = localVoices.find(voice => String(voice.lang || "").toLowerCase() === language) ||
-        localVoices.find(voice => String(voice.lang || "").toLowerCase().split("-")[0] === baseLanguage) ||
-        (options.allowLanguageFallback === true ? localVoices[0] : null) || null;
+      const exactLanguageVoices = localVoices.filter(voice =>
+        String(voice.lang || "").toLowerCase() === language);
+      const compatibleLanguageVoices = localVoices.filter(voice =>
+        String(voice.lang || "").toLowerCase().split("-")[0] === baseLanguage);
+      selected = exactLanguageVoices.find(voice => voice.default === true) || exactLanguageVoices[0] ||
+        compatibleLanguageVoices.find(voice => voice.default === true) || compatibleLanguageVoices[0] ||
+        (options.allowLanguageFallback === true
+          ? localVoices.find(voice => voice.default === true) || localVoices[0]
+          : null) || null;
       if (!selected && localVoices.length) {
         throw new TtsEngineError("इस भाषा के लिए स्थानीय Native Voice उपलब्ध नहीं है।", "NO_LOCAL_VOICE_FOR_LANGUAGE", { language });
       }
@@ -3326,7 +3349,15 @@ function createNativeBackend(host, resumeConfirmationTimeoutMs) {
         "NATIVE_UTTERANCE_SOURCE_TEXT_MISMATCH"
       );
     }
-    if (current.voice) utterance.voice = current.voice;
+    if (current.voice) {
+      utterance.voice = current.voice;
+      if (utterance.voice !== current.voice) {
+        throw new TtsEngineError(
+          "Native TTS ने चुनी हुई Voice की पहचान सुरक्षित नहीं रखी।",
+          "NATIVE_VOICE_IDENTITY_MISMATCH"
+        );
+      }
+    }
     utterance.lang = current.lang;
     utterance.rate = current.rate;
     utterance.pitch = current.pitch;
@@ -3667,6 +3698,21 @@ function selfTest() {
     catch (error) { return error.code === "UNSUPPORTED_TTS_LANGUAGE"; }
   })());
   add("voice-language-identification", languageForVoice({ lang: "hi-IN" }).id === "hi");
+  add("native-voice-selection-prefers-local-system-default", (() => {
+    const first = { name: "Local Voice A", voiceURI: "local:a", lang: "hi-IN", localService: true, default: false };
+    const preferred = { name: "Local Voice B", voiceURI: "local:b", lang: "hi-IN", localService: true, default: true };
+    return selectPreferredNativeVoiceIndex([first, preferred], null) === 1;
+  })());
+  add("native-voice-selection-preserves-existing-user-choice", (() => {
+    const preferred = { name: "Local Voice B", voiceURI: "local:b", lang: "hi-IN", localService: true, default: true };
+    const previouslySelected = { name: "Local Voice A", voiceURI: "local:a", lang: "hi-IN", localService: true, default: false };
+    return selectPreferredNativeVoiceIndex([preferred, previouslySelected], previouslySelected) === 1;
+  })());
+  add("native-voice-selection-never-selects-remote-default", (() => {
+    const remote = { name: "Remote Voice", voiceURI: "remote:a", lang: "hi-IN", localService: false, default: true };
+    const local = { name: "Local Voice", voiceURI: "local:a", lang: "hi-IN", localService: true, default: false };
+    return selectPreferredNativeVoiceIndex([remote, local], null) === 0;
+  })());
   add("unsupported-voice-identification", languageForVoice({ lang: "en-US" }) === null);
   add("android-chrome-runtime-detection", detectNativePlatform({
     navigator: { userAgent: "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36" }
@@ -3757,6 +3803,7 @@ async function runIntegrationSelfTest() {
     id, passed: Boolean(passed), details: String(details || "")
   }));
   const capturedSpeech = [];
+  const capturedVoiceUris = [];
   const localVoice = Object.freeze({
     name: "AI App Integration Local Hindi Voice",
     voiceURI: "local://ai-app/integration/hi-IN",
@@ -3806,6 +3853,7 @@ async function runIntegrationSelfTest() {
     },
     speak(utterance) {
       capturedSpeech.push(utterance.text);
+      capturedVoiceUris.push(utterance.voice && utterance.voice.voiceURI || "");
       activeUtterance = utterance;
       const hold = holdNextUtterance;
       holdNextUtterance = false;
@@ -3878,6 +3926,8 @@ async function runIntegrationSelfTest() {
     add("native-backend-receives-audio-text-while-source-remains-exact",
       Boolean(outcome&&outcome.status==="ended"&&capturedSpeech[0]===preparation.nativeSpeechText&&
         preparation.speechText===mantra&&preparation.originalText===mantra));
+    add("selected-local-voice-identity-is-preserved-through-native-tts",
+      capturedVoiceUris[0] === localVoice.voiceURI);
     const mantraBoundarySnapshot = capturedBoundary;
     const mantraPronunciationMetadataSnapshot = capturedPronunciationMetadata;
     add("g2p-metadata-and-word-boundary-events-flow",
@@ -4475,6 +4525,10 @@ function createTtsEngine(options = {}) {
       fallbackRuleCount: preparedSpeech.fallbackRules.length,
       knowledgeAppliedToSpeech: preparedSpeech.knowledgeAppliedToSpeech,
       selectedVoiceResolved: Boolean(selectedNativeVoice),
+      selectedVoiceName: selectedNativeVoice && typeof selectedNativeVoice.name === "string" ? selectedNativeVoice.name : null,
+      selectedVoiceURI: selectedNativeVoice && typeof selectedNativeVoice.voiceURI === "string" ? selectedNativeVoice.voiceURI : null,
+      selectedVoiceIsSystemDefault: Boolean(selectedNativeVoice && selectedNativeVoice.default === true),
+      voiceIdentityPolicy: "preserve-selected-local-voice; no automatic voice or gender substitution",
       voiceResolutionError: voiceResolutionError ? Object.freeze({
         code: voiceResolutionError.code, message: voiceResolutionError.message
       }) : null
@@ -5302,19 +5356,16 @@ export async function mountIndexTts(options = {}) {
     state.voices.forEach((voice,index) => {
       const option = doc.createElement("option");
       option.value = String(index);
-      option.textContent = String(voice.name || "स्थानीय आवाज़") + " · " + String(voice.lang || "भाषा अज्ञात");
+      option.textContent = String(voice.name || "स्थानीय आवाज़") + " · " + String(voice.lang || "भाषा अज्ञात") +
+        (voice.default === true ? " · System Default" : "");
       ui.voice.appendChild(option);
     });
     if (state.voices.length) {
-      const identityMatch = previousVoice
-        ? state.voices.findIndex(voice =>
-            (previousVoice.voiceURI && voice.voiceURI === previousVoice.voiceURI) ||
-            (voice.name === previousVoice.name && voice.lang === previousVoice.lang))
-        : -1;
-      const chosen = identityMatch >= 0 ? identityMatch : 0;
+      const chosen = selectPreferredNativeVoiceIndex(state.voices, previousVoice);
       ui.voice.value = String(chosen);
       state.selectedVoice = state.voices[chosen];
-      status("स्थानीय Hindi/Sanskrit आवाज़ें: " + state.voices.length + "। Voice का वास्तविक स्वर और उच्चारण सुनकर जाँचें।");
+      const defaultNote = state.selectedVoice && state.selectedVoice.default === true ? " Android की System Default Voice प्राथमिकता से चुनी गई।" : "";
+      status("स्थानीय Hindi/Sanskrit आवाज़ें: " + state.voices.length + "।" + defaultNote + " महिला का मधुर स्वर बनाए रखने के लिए Android TTS Settings में अपनी पसंदीदा महिला Voice को Default रखें; वास्तविक स्वर सुनकर जाँचें।");
     } else {
       const option = doc.createElement("option");
       option.value = "";
