@@ -5393,6 +5393,11 @@ export async function mountIndexTts(options = {}) {
     ui.status.className = "status" + (warning ? " warn" : "");
   };
   const languageForVoice = voice => String(voice && voice.lang || "").toLowerCase().startsWith("sa") ? "sa" : "hi";
+  const dispatchState = () => {
+    doc.dispatchEvent(new win.CustomEvent("ai-index-tts-statechange", {
+      detail: { speaking: state.active, paused: state.paused }
+    }));
+  };
   const dispatchFinished = message => {
     doc.dispatchEvent(new win.CustomEvent("ai-index-tts-finished", {
       detail: { message: String(message || "वाचन समाप्त हुआ।") }
@@ -5446,6 +5451,7 @@ export async function mountIndexTts(options = {}) {
     if (state.index >= state.lines.length) {
       state.active = false;
       state.paused = false;
+      dispatchState();
       updateButtons();
       status("पूरा पाठ पढ़ लिया गया।");
       dispatchFinished("पूरा पाठ पढ़ लिया गया।");
@@ -5468,6 +5474,7 @@ export async function mountIndexTts(options = {}) {
       if (generation !== state.generation || state.destroyed) return;
       state.active = false;
       state.paused = false;
+      dispatchState();
       updateButtons();
       status("वाचन त्रुटि: " + error.message, true);
       dispatchFinished("वाचन त्रुटि: " + error.message);
@@ -5500,6 +5507,7 @@ export async function mountIndexTts(options = {}) {
     state.lines = lines;
     state.index = 0;
     state.active = true;
+    dispatchState();
     updateButtons();
     void speakNext(generation);
   }
@@ -5508,6 +5516,7 @@ export async function mountIndexTts(options = {}) {
     const paused = await engine.pause();
     if (paused) {
       state.paused = true;
+      dispatchState();
       status("पाठ रोक दिया गया है।");
       updateButtons();
     } else {
@@ -5519,6 +5528,7 @@ export async function mountIndexTts(options = {}) {
     const resumed = await engine.resume();
     if (resumed) {
       state.paused = false;
+      dispatchState();
       status("पाठ फिर से जारी है।");
       updateButtons();
     } else {
@@ -5530,6 +5540,7 @@ export async function mountIndexTts(options = {}) {
     state.generation += 1;
     state.active = false;
     state.paused = false;
+    dispatchState();
     try { await engine.cancel(); } catch (_) {}
     updateButtons();
     status(message, true);
