@@ -263,11 +263,14 @@ jobs:
           assert.equal(ready.initialized, true);
           assert.equal(ready.localVoiceCount, 1,
             "Only verified local Hindi/Sanskrit voices should be offered.");
+          assert.equal(ready.voiceSelectionRequired, true,
+            "The adapter must require a deliberate voice choice on a fresh session.");
+          assert.equal(elements.get("speak-button").disabled, true,
+            "Playback must remain disabled until a local voice is explicitly selected.");
           assert.equal(elements.get("voice-select").children.length, 1);
           assert.equal(elements.get("voice-select").children[0].textContent, "CI Local Hindi · hi-IN");
 
-          // The Index adapter now requires an explicit user voice choice. Simulate
-          // selecting the sole local test voice before starting playback.
+          // Simulate the user deliberately selecting the offered local voice.
           const voiceSelect = elements.get("voice-select");
           voiceSelect.value = "0";
           for (const handler of (voiceSelect.listeners.get("change") || [])) {
@@ -275,6 +278,17 @@ jobs:
           }
           assert.equal(adapter.getStatus().selectedVoiceURI, localHindiVoice.voiceURI,
             "The explicitly selected local voice must be retained before playback.");
+          assert.equal(adapter.getStatus().voiceSelectionRequired, false,
+            "An explicit local voice selection must clear the selection-required state.");
+          assert.equal(elements.get("speak-button").disabled, false,
+            "Playback must become available after an explicit local voice selection.");
+
+          // A native voiceschanged refresh must preserve the exact selected voice.
+          await adapter.refreshVoices();
+          assert.equal(adapter.getStatus().selectedVoiceURI, localHindiVoice.voiceURI,
+            "Voice refresh must preserve the exact user-selected voice identity.");
+          assert.equal(voiceSelect.value, "0",
+            "Voice refresh must keep the selected voice option active.");
 
           await adapter.start();
           for (let attempt = 0; attempt < 20 && spoken.length === 0; attempt += 1) {
