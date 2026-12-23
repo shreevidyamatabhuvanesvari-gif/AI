@@ -3147,7 +3147,7 @@ function validateEngineCompilerOutput(compiled, originalText) {
 
 
 const NATIVE_SANSKRIT_SPEECH_PLAN_VERSION = "1.3.0";
-const NATIVE_SANSKRIT_SPEECH_PATTERN = /(॥\\s*[०-९0-9]+\\s*॥)|(दृषद्विचित्रतल्पयोर्भुजङ्गमौक्तिकस्रज(?:ोः|ोर्)|भुजङ्गमौक्तिकस्रज(?:ोः|ोर्))(?=$|[\\s\\p{P}])|भुजङ्ग(?!मौक्तिक)|(स्रजोः(?=\\s*गरिष्ठ))/gu;
+const NATIVE_SANSKRIT_SPEECH_PATTERN = /(॥\s*[०-९0-9]+\s*॥)|(दृषद्विचित्रतल्पयोर्भुजङ्गमौक्तिकस्रज(?:ोः|ोर्)|भुजङ्गमौक्तिकस्रज(?:ोः|ोर्))(?=$|[\s\p{P}])|भुजङ्ग(?!मौक्तिक)|(स्रजोः(?=\s*गरिष्ठ))/gu;
 const NATIVE_WORD_BOUNDARY_PATTERN = /^[\s\p{P}]$/u;
 function buildNativeSanskritSpeechPlan(sourceText, options = {}) {
   if (typeof sourceText !== "string") {
@@ -3248,10 +3248,10 @@ function buildNativeSanskritSpeechPlan(sourceText, options = {}) {
         }
         const ending = matchedText.slice(partOffset);
         const endingStart = event.start + partOffset;
-        const followsGarishtha = /^\\s*गरिष्ठ/u.test(sourceText.slice(event.end));
+        const followsGarishtha = /^\s*गरिष्ठ/u.test(sourceText.slice(event.end));
         if (ending === "स्रजोः" || ending === "स्रजोर्") {
           const audioEnding = followsGarishtha ? "जोर्" : "जोः";
-          const sourceEndingOffset = partOffset + 1;
+          const sourceEndingOffset = partOffset + "स्र".length;
           append(audioEnding, i => event.start + sourceEndingOffset + i);
         } else {
           throw new TtsEngineError("Unsupported Shiva Tandava compound ending.", "NATIVE_SPEECH_COMPOUND_ENDING_UNSUPPORTED");
