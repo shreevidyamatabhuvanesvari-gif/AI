@@ -629,6 +629,56 @@ Android WebView का Local Entry Page.
 मौजूदा file को बिना अनुमति बदले नहीं जाएगा और Tracker status
 अपडेट केवल अनुमत Tracker file में किया जाएगा।
 
+
+# LOCK 25 — Merge और Evidence Gate (Native Bridge → JavaScript Bridge)
+
+यह लॉक LOCK 8 से LOCK 14 तथा LOCK 9 के Integration नियमों के अतिरिक्त बाध्यकारी है।
+
+## 25A. पहली फाइल की Merge शर्त
+
+पहली prerequisite Functional File:
+`android/app/src/main/java/com/swarsadhika/ai/NativeAudioBridge.kt`
+
+अगली Functional File:
+`assets/js/native/native-audio-bridge.js`
+
+अगली JavaScript Bridge फाइल पर कोई ADD Commit तब तक निषिद्ध है जब तक Kotlin फाइल:
+
+1. अपने Pull Request से सफलतापूर्वक `main` Branch में Merge न हो जाए।
+2. Merge के बाद `main` से उसी exact path पर पुनः Fetch करके content और commit SHA सत्यापित न हो जाए।
+3. वर्तमान `AndroidManifest.xml` के `MainActivity` entry और Android packaged local entry page से उसका वास्तविक संबंध प्रमाणित न हो जाए।
+4. वास्तविक Android APK Build तथा Android WebView Runtime में Activity launch प्रमाणित न हो जाए।
+5. Trusted Main Frame से `SwarSadhikaAndroid` तक वास्तविक WebMessage command/response round-trip सफल न हो जाए।
+6. स्थानीय TTS synthesis, generated WAV की PCM संरचना और WebView के स्थानीय PCM resource path का प्रमाणित परीक्षण सफल न हो जाए। यदि डिवाइस पर कोई offline Hindi/Sanskrit Voice उपलब्ध न हो, तो संबंधित परीक्षण को लंबित माना जाएगा; अनुमान से PASS या capability घोषित नहीं होगी।
+7. कम-से-कम तीन अलग उद्देश्य वाले सार्थक परीक्षण वास्तविक logs/results सहित PASS न हों और पहले से पहचानी गई गंभीर त्रुटियाँ ठीक न हो जाएँ।
+
+केवल PR में Commit होना, PR का Open/Mergeable होना, Static Checks पास होना या Gradle `help/projects` सफल होना Merge एवं Runtime Integration का प्रमाण नहीं है। APK Build, Emulator/Device Runtime, Bridge Round-trip और PCM Audio परिणाम अलग-अलग दर्ज होंगे।
+
+## 25B. अगली फाइल का Commit Gate
+
+`assets/js/native/native-audio-bridge.js` को ऊपर के सभी प्रमाण पूरे होने और Kotlin PR के `main` में Merge होने के बाद ही सक्रिय किया जा सकता है।
+
+उसके ADD Commit से पहले:
+
+1. Kotlin Bridge के वास्तविक JSON command/response contract को merged `main` content से पुनः पढ़ा और सत्यापित किया जाएगा।
+2. JavaScript module की API, imports/exports, error handling, request lifecycle, timeout/cancellation, message validation, PCM URL handling तथा Android WebView compatibility का source-level Audit पूरा होगा।
+3. Android packaged entry page में उसकी वास्तविक loading/integration dependency उपलब्ध और सत्यापित होगी। यदि इसके लिए `android/app/src/main/assets/index.html` का स्वीकृत सीमित UPDATE आवश्यक हो, तो वह अलग single-file Commit होगा और P3 से पहले सफलतापूर्वक सत्यापित होगा। Root `index.html`, root Sanskrit TTS Engine और immutable workflow को नहीं बदला जाएगा।
+4. कम-से-कम तीन सार्थक Tests वास्तविक परिणाम सहित PASS होंगे।
+5. Integration, Security और Risk Report पूरी होगी।
+6. उसके बाद ही केवल यही एक JavaScript Functional File ADD होगी; एक Commit में कोई दूसरी Functional File नहीं होगी।
+
+## 25C. File Completion Gate — हर फाइल पर लागू
+
+1. प्रत्येक सक्रिय फाइल का Audit, implementation, tests, risk closure, single-file Commit और post-Commit verification पूर्ण किए बिना अगली फाइल पर काम/Commit नहीं होगा।
+2. किसी अधूरी फाइल को बाद की फाइल जोड़कर पूर्ण दिखाना निषिद्ध है।
+3. अनुमान, कथित क्षमता, code presence, mock output या अप्रमाणित success को evidence नहीं माना जाएगा।
+4. हर PASS के साथ वास्तविक Test command/result/log या सत्यापित GitHub evidence दर्ज होगा। जो परीक्षण चलाया नहीं गया, वह PENDING रहेगा।
+5. Merge, CI, APK Build, App Runtime, Bridge Integration और वास्तविक Audio/PCM प्रमाण अलग-अलग दर्ज होंगे।
+6. कोई आवश्यक Gate असफल या लंबित होने पर अगली Functional File का Commit रोक दिया जाएगा।
+
+यह LOCK 25 इस क्रम के लिए स्पष्ट रोक-शर्त है: **पहले Kotlin Native Bridge का सफल Merge और प्रमाणित App Integration; उसके बाद ही JavaScript Native Audio Bridge का ADD Commit।**
+
+
 ---
 
 # अंतिम बाध्यकारी घोषणा
@@ -647,6 +697,7 @@ CI workflows या source groups पूरा करना नहीं है�
 → मधुर A Cappella Singing Output.
 
 हर नई file का पूर्ववर्ती files के साथ Audit होगा।
+LOCK 25 का Merge और Evidence Gate अनिवार्य रहेगा।
 वास्तविक Integration प्रमाणित होगा।
 Risk Report बनेगी।
 कम-से-कम 3 सार्थक Tests PASS होंगे।
