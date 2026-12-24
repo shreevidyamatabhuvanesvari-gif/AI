@@ -1229,7 +1229,42 @@
         document.dispatchEvent(new CustomEvent("ai-index-tts-finished", { detail: { message: "वाचन समाप्त किया गया।" } }));
       });
 
-      // Local multi-file media gallery. Object URLs are created and revoked within this page.
+      // Local multi-file media gallery. All selected media stays in this WebView session.
+      // Android providers may omit File.type or report application/octet-stream; in that case
+      // use a conservative extension allow-list and still verify that the browser can decode it.
+      function getMediaKind(file) {
+        if (!file || typeof file.name !== "string") return "";
+        const mime = String(file.type || "").trim().toLowerCase();
+        if (mime.startsWith("image/") && mime !== "image/svg+xml") return "image";
+        if (mime.startsWith("video/")) return "video";
+
+        const genericMime = !mime ||
+          mime === "application/octet-stream" ||
+          mime === "binary/octet-stream";
+        if (!genericMime) return "";
+
+        const match = /\.([a-z0-9]+)$/i.exec(file.name);
+        const extension = match ? match[1].toLowerCase() : "";
+        const imageExtensions = new Set([
+          "jpg", "jpeg", "png", "webp", "gif", "bmp", "avif", "heic", "heif"
+        ]);
+        const videoExtensions = new Set([
+          "mp4", "m4v", "mov", "3gp", "3gpp", "webm", "mkv"
+        ]);
+        if (imageExtensions.has(extension)) return "image";
+        if (videoExtensions.has(extension)) return "video";
+        return "";
+      }
+
+      function setMediaPreviewMessage(message) {
+        const player = $("media-preview");
+        const empty = player && player.querySelector(".preview-empty");
+        if (!empty) return;
+        const description = empty.querySelector("span");
+        if (description) description.textContent = message;
+        empty.hidden = false;
+      }
+
       function renderMediaGallery() {
         const gallery = $("media-gallery");
         if (!gallery) return;
@@ -1254,6 +1289,10 @@
             image.src = item.url;
             image.alt = "";
             image.loading = "lazy";
+            image.addEventListener("error", function () {
+              thumb.replaceChildren();
+              thumb.textContent = "फोटो";
+            }, { once: true });
             thumb.appendChild(image);
           } else {
             thumb.textContent = "▶";
@@ -1266,10 +1305,13 @@
           gallery.appendChild(button);
         });
       }
+
       function selectMediaItem(item) {
-        if (!item) return;
+        if (!item) return false;
         const layer = $("stage-media-layer");
         const player = $("media-preview");
+        if (!layer || !player) return false;
+
         layer.replaceChildren();
         const element = document.createElement(item.kind === "video" ? "video" : "img");
         if (item.kind === "video") {
@@ -1280,58 +1322,130 @@
           element.alt = "चयनित स्थानीय फोटो";
           element.draggable = false;
         }
-        element.src = item.url;
-        layer.appendChild(element);
+
         const empty = player.querySelector(".preview-empty");
-        if (empty) empty.hidden = true;
+        const previewDescription = empty && empty.querySelector("span");
+        if (empty) empty.hidden = false;
+        if (previewDescription) previewDescription.textContent = "चयनित मीडिया का पूर्वावलोकन तैयार हो रहा है…";
+
         state.mediaUrl = item.url;
         state.activeMediaId = item.id;
-        $("media-status").textContent = item.file.name + (item.kind === "video" ? " · वीडियो चयनित" : " · फोटो चयनित") + " · केवल स्थानीय पूर्वावलोकन";
         $("clear-media").disabled = false;
+        $("media-status").textContent = item.file.name + " · पूर्वावलोकन लोड हो रहा है";
+
+        const isStillActive = function () {
+          return state.activeMediaId === item.id && state.mediaUrl === item.url;
+        };
+        const markLoaded = function () {
+          if (!isStillActive()) return;
+          if (empty) empty.hidden = true;
+          $("media-status").textContent = item.file.name +
+            (item.kind === "video" ? " · वीडियो पूर्वावलोकन तैयार" : " · फोटो पूर्वावलोकन तैयार") +
+            " · केवल स्थानीय";
+        };
+        const markFailed = function () {
+          if (!isStillActive()) return;
+          layer.replaceChildren();
+          setMediaPreviewMessage(
+            "यह फाइल चुनी गई है, लेकिन फोन का WebView इसका पूर्वावलोकन नहीं बना सका। JPG, PNG, WEBP या समर्थित MP4 वीडियो चुनें।"
+          );
+          $("media-status").textContent = item.file.name + " · पूर्वावलोकन विफल; दूसरी समर्थित फाइल चुनें।";
+        };
+
+        element.addEventListener(item.kind === "video" ? "loadeddata" : "load", markLoaded, { once: true });
+        element.addEventListener("error", markFailed, { once: true });
+        layer.appendChild(element);
+        element.src = item.url;
         renderMediaGallery();
+        return true;
       }
+
       function addMedia(files) {
-        const validFiles = Array.from(files || []).filter(function (file) {
-          return file && (file.type.startsWith("image/") || file.type.startsWith("video/"));
-        });
+        const candidates = Array.from(files || []);
         const added = [];
-        validFiles.forEach(function (file) {
+        let unsupportedCount = 0;
+        let previewCreationFailures = 0;
+
+        candidates.forEach(function (file) {
+          const kind = getMediaKind(file);
+          if (!kind) {
+            unsupportedCount += 1;
+            return;
+          }
           try {
+            if (!URL || typeof URL.createObjectURL !== "function") {
+              previewCreationFailures += 1;
+              return;
+            }
+            const objectUrl = URL.createObjectURL(file);
+            if (typeof objectUrl !== "string" || !objectUrl) {
+              previewCreationFailures += 1;
+              return;
+            }
             added.push({
               id: "media-" + (++state.nextMediaId),
               file: file,
-              url: URL.createObjectURL(file),
-              kind: file.type.startsWith("video/") ? "video" : "image"
+              url: objectUrl,
+              kind: kind
             });
-          } catch (_) {}
+          } catch (_) {
+            previewCreationFailures += 1;
+          }
         });
+
         if (added.length) {
           state.galleryFiles = state.galleryFiles.concat(added);
-          renderMediaGallery();
           selectMediaItem(added[0]);
-          $("media-status").textContent = added.length + " नई फाइलें स्थानीय गैलरी में जोड़ी गईं।";
-        } else if (validFiles.length === 0) {
-          $("media-status").textContent = "चुनी गई फाइलों में कोई समर्थित फोटो या वीडियो नहीं मिली।";
+          if (unsupportedCount || previewCreationFailures) {
+            $("media-status").textContent += " · " +
+              (unsupportedCount ? unsupportedCount + " असमर्थित फाइल छोड़ी गईं। " : "") +
+              (previewCreationFailures ? previewCreationFailures + " फाइलों का स्थानीय पूर्वावलोकन शुरू नहीं हो सका।" : "");
+          }
+        } else if (previewCreationFailures) {
+          const message = "फाइल चुनी गई, लेकिन उसका स्थानीय पूर्वावलोकन तैयार नहीं हो सका। दूसरी फाइल चुनें।";
+          $("media-status").textContent = message;
+          setMediaPreviewMessage(message);
+        } else {
+          const message = candidates.length
+            ? "चुनी गई फाइल का प्रकार समर्थित नहीं है। JPG, PNG, WEBP, GIF, MP4 या WEBM चुनें।"
+            : "कोई फाइल चयनित नहीं हुई।";
+          $("media-status").textContent = message;
+          setMediaPreviewMessage(message);
         }
         $("media-input").value = "";
       }
+
       function clearMedia() {
-        state.galleryFiles.forEach(function (item) { try { URL.revokeObjectURL(item.url); } catch (_) {} });
+        state.galleryFiles.forEach(function (item) {
+          try {
+            if (URL && typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(item.url);
+          } catch (_) {}
+        });
         state.galleryFiles = [];
         state.activeMediaId = "";
         state.mediaUrl = "";
         $("stage-media-layer").replaceChildren();
         const empty = $("media-preview").querySelector(".preview-empty");
         if (empty) empty.hidden = false;
+        setMediaPreviewMessage("फोटो / वीडियो चुनें या मंत्र लिखें। पाठ स्क्रीन के केंद्र में दिखाई देगा।");
         $("media-status").textContent = "अभी कोई मीडिया चयनित नहीं है।";
         $("clear-media").disabled = true;
+        $("media-input").value = "";
         renderMediaGallery();
       }
-      $("media-input").addEventListener("change", function (event) { addMedia(event.target.files); });
+
+      $("media-input").addEventListener("change", function (event) {
+        addMedia(event && event.target ? event.target.files : []);
+      });
       $("media-gallery").addEventListener("click", function (event) {
-        const button = event.target.closest("[data-media-id]");
+        const target = event && event.target;
+        const button = target && typeof target.closest === "function"
+          ? target.closest("[data-media-id]")
+          : null;
         if (!button) return;
-        const item = state.galleryFiles.find(function (entry) { return entry.id === button.dataset.mediaId; });
+        const item = state.galleryFiles.find(function (entry) {
+          return entry.id === button.dataset.mediaId;
+        });
         if (item) selectMediaItem(item);
       });
       $("clear-media").addEventListener("click", clearMedia);
