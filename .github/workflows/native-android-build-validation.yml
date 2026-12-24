@@ -41,7 +41,18 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4.0.4
         with:
-          packages: 'platform-tools platforms;android-37 build-tools;37.0.0'
+          packages: 'platform-tools'
+
+      - name: Install Android API 37 preview packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --list --channel=3 | tee "$RUNNER_TEMP/android-sdk-packages.txt"
+          grep -F 'platforms;android-37' "$RUNNER_TEMP/android-sdk-packages.txt"
+          grep -F 'build-tools;37.0.0' "$RUNNER_TEMP/android-sdk-packages.txt"
+          sdkmanager --channel=3 "platforms;android-37" "build-tools;37.0.0"
+          test -s "$ANDROID_HOME/platforms/android-37/android.jar"
+          test -x "$ANDROID_HOME/build-tools/37.0.0/aapt2"
 
       - name: Compile debug APK
         shell: bash
