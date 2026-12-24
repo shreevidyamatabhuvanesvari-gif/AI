@@ -1746,6 +1746,73 @@
           return null;
         });
 
+      // Optional Android Native PCM Bridge bootstrap.
+      // Browser-only and pre-package builds continue using the existing local TTS path.
+      function connectNativeAudioBridge(moduleLoader) {
+        const nativeHost = window.SwarSadhikaAndroid;
+        if (!nativeHost ||
+            typeof nativeHost.postMessage !== "function" ||
+            typeof nativeHost.addEventListener !== "function" ||
+            typeof nativeHost.removeEventListener !== "function") {
+          window.SwarSadhikaNativeAudioBridge = null;
+          window.SwarSadhikaNativeAudioBridgeState = "unavailable";
+          return Promise.resolve(null);
+        }
+
+        const loadModule = typeof moduleLoader === "function"
+          ? moduleLoader
+          : function () {
+              return import("./assets/js/native/native-audio-bridge.js");
+            };
+
+        return Promise.resolve()
+          .then(loadModule)
+          .then(function (module) {
+            if (!module || typeof module.mountNativeAudioBridge !== "function") {
+              throw new Error("Native Audio Bridge module export mountNativeAudioBridge उपलब्ध नहीं है।");
+            }
+
+            return Promise.resolve(module.mountNativeAudioBridge({
+              window: window,
+              document: document,
+              nativeHost: nativeHost,
+              expectedOrigin: window.location.origin
+            }));
+          })
+          .then(function (controller) {
+            const requiredMethods = [
+              "getCapabilities", "listVoices", "synthesize", "cancel", "fetchPcm", "close"
+            ];
+            if (!controller || requiredMethods.some(function (name) {
+              return typeof controller[name] !== "function";
+            })) {
+              throw new Error("Native Audio Bridge ने आवश्यक controller API उपलब्ध नहीं कराई।");
+            }
+
+            window.SwarSadhikaNativeAudioBridge = controller;
+            window.SwarSadhikaNativeAudioBridgeState = "ready";
+            window.dispatchEvent(new window.CustomEvent("swar-sadhika-native-bridge-state", {
+              detail: { available: true }
+            }));
+            return controller;
+          })
+          .catch(function (error) {
+            window.SwarSadhikaNativeAudioBridge = null;
+            window.SwarSadhikaNativeAudioBridgeState = "unavailable";
+            if (window.console && typeof window.console.warn === "function") {
+              window.console.warn("[Swar-Sadhika] Native PCM Bridge अभी उपलब्ध नहीं है।", error);
+            }
+            try {
+              window.dispatchEvent(new window.CustomEvent("swar-sadhika-native-bridge-state", {
+                detail: { available: false }
+              }));
+            } catch (_) {}
+            return null;
+          });
+      }
+
+      window.SwarSadhikaNativeAudioBridgeReady = connectNativeAudioBridge();
+
       window.AIApp = Object.freeze({
         version: "0.1.0",
         navigate: switchView,
