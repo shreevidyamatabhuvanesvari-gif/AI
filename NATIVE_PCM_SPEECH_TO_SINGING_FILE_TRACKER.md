@@ -183,3 +183,36 @@ Locked inventory का मूल क्रम सुरक्षित रह�
 
 
 
+
+
+## आधिकारिक समेकित Master Lock V2.0 — Governance Reference
+
+- **स्थिति:** PR #21 सफलतापूर्वक Main में Merge; Official Consolidated Master Development Lock V2.0 अब सक्रिय canonical Governance Reference है।
+- **आधिकारिक फाइल:** `NATIVE_PCM_SPEECH_TO_SINGING_OFFICIAL_MASTER_LOCK_V2.md`
+- **Main Blob SHA:** `80d6465034464dc88bb2c551225e763c01622984`
+- **Merge Commit SHA:** `5f3cda2cf1e38414431d53424a9b9b98a53284cf`
+- **PR:** https://github.com/shreevidyamatabhuvanesvari-gif/AI/pull/21
+- **नीति:** LOCK 1–25, LOCK 7A और LOCK 25 सुरक्षित हैं; LOCK 26A–26R पुराने LOCK 26 Draft और विस्तारित Android/Speech-to-Singing नियमों का समेकित रूप हैं।
+- **संरक्षण:** यह Tracker Status/Reference Update है। इससे किसी Functional File, Root `index.html`, Root Sanskrit TTS या Protected Workflow को UPDATE अनुमति नहीं मिलती।
+- **अगला Functional Gate:** LOCK 25 Runtime Evidence Gate अपरिवर्तित रहेगा। `assets/js/native/native-audio-bridge.js` केवल LOCK 25 के वास्तविक Android Runtime Evidence Gate के पूरा होने के बाद ADD किया जा सकता है।
+- **पूर्णता स्थिति:** Master Lock का Governance Merge पूर्ण है; Speech-to-Singing Engine, APK Installation, Real Device Runtime और वास्तविक Singing Output अभी अलग-अलग Evidence Gates के अधीन हैं। इस Governance Commit को Engine/App Completion न माना जाए।
+
+## स्क्रीनशॉट से प्राप्त GitHub Data Scope और One-time Authorization Record
+
+- **कार्रवाई का प्रकार:** GitHub Repository में इस Tracker Markdown File का एक append-only Commit; परिवर्तन GitHub Repository में स्थायी रूप से दर्ज होगा।
+- **उपयोगकर्ता की अनुमति:** 25 दिसंबर 2026 को चैट में उपयोगकर्ता ने स्पष्ट रूप से इस Tracker Update को करने की अनुमति दी। यह अनुमति केवल इस एक निर्दिष्ट Tracker append/Commit के लिए है; इसे भविष्य की सभी GitHub कार्रवाइयों की "Always allow" अनुमति न माना जाए।
+- **Repository / GitHub Account पहचान:** GitHub Account/Owner `shreevidyamatabhuvanesvari-gif`; Repository `AI`; Full Name `shreevidyamatabhuvanesvari-gif/AI`; Repository URL https://github.com/shreevidyamatabhuvanesvari-gif/AI
+- **Screenshot में बताए गए शामिल Data Fields:**
+  1. Project Status / project-status.
+  2. Repository Paths.
+  3. Commit Identifiers और Blob Identifiers.
+  4. Build/Release Artifact IDs तथा Artifact Hashes.
+  5. GitHub Actions / Workflow URLs.
+  6. Android Signing Certificate Fingerprint.
+- **इस Tracker में पहले से दर्ज तकनीकी उदाहरण/मूल्य:** PR #21 Merge Commit SHA `5f3cda2cf1e38414431d53424a9b9b98a53284cf`; Master Lock V2 Blob SHA `80d6465034464dc88bb2c551225e763c01622984`; APK Artifact ID `17782085017`; APK SHA-256 `9330aa5de506b33ad68c841e1a9170813d6badc33fdf6999776d45d7641540e4`; Artifact ZIP SHA-256 `be5b9dce2efef60383e526b52432922196b4a51154618705ee8d5e4c5ecc503c`; Workflow Run URLs पहले से ऊपर दर्ज हैं।
+- **Android Signing Certificate Fingerprint:** `05:BF:63:AB:8D:9A:8A:E9:F0:E9:51:B5:D7:E7:22:8A:22:0A:70:9E:4A:D4:47:30:0F:08:EA:7D:6E:88:80:A0`. यह Debug signing certificate का SHA-256 fingerprint है; यह private signing key नहीं है। स्थायी Release Signing Key और one-time migration अभी भी लंबित हैं।
+- **Data Classification:** Screenshot के GitHub permission notice में साझा किए जा रहे डेटा को **High-risk PII — GitHub Account/Repository** के रूप में चिह्नित किया गया है। इसलिए इस Tracker में Account/Repository पहचान और संबंधित Operational Identifiers को संवेदनशील Repository Metadata मानकर सीमित उद्देश्य के लिए ही रखा जाएगा।
+- **Classifier / Prompt-injection निरीक्षण:** Screenshot के permission notice के अनुसार सामग्री में classifier को निर्देश देने का कोई स्पष्ट प्रयास दिखाई नहीं देता। यह केवल उस permission screen पर प्रदर्शित आकलन का रिकॉर्ड है; इसे किसी भविष्य की file/content का स्वतः सुरक्षा प्रमाण न माना जाए।
+- **अपरिवर्तनीयता सीमा:** इस परिशिष्ट के जोड़ने से पहले Tracker में मौजूद किसी भी पंक्ति, Status, Path, SHA, Hash, URL, Test Result या तकनीकी विवरण को हटाया, प्रतिस्थापित या पुनर्लेखित नहीं किया जाएगा। केवल इस नए परिशिष्ट को अंत में जोड़ा जाएगा।
+- **सुरक्षा सीमा:** इस रिकॉर्ड में कोई Private Signing Key, Password, Token, Recovery Code या अन्य Authentication Secret शामिल नहीं किया जाएगा। केवल पहले से उपलब्ध तकनीकी Identifier/Fingerprint दर्ज हैं।
+- **सम्बद्ध Change:** PR #21 ने केवल Official Master Lock V2.0 जोड़ा था और पहले ही Merge हो चुका है। यह Tracker परिशिष्ट उसके बाद का अलग Governance/Tracking Commit है; इसे PR #21 के भीतर retroactively जोड़ा हुआ न माना जाए।
