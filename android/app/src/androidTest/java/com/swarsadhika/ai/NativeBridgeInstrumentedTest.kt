@@ -77,7 +77,7 @@ class NativeBridgeInstrumentedTest {
             .getJSONObject("result")
         assertTrue(readyCapabilities.getBoolean("nativeTtsReady"))
         assertEquals(voices.length(), readyCapabilities.getInt("offlineVoiceCount"))
-        assertEquals(voices.isNotEmpty(), readyCapabilities.getBoolean("offlineSynthesis"))
+        assertEquals(voices.length() > 0, readyCapabilities.getBoolean("offlineSynthesis"))
         assertTrue(readyCapabilities.getBoolean("pcmFileOutput"))
 
         android.util.Log.i("SwarSadhikaRuntime",
