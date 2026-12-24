@@ -681,6 +681,74 @@ Android WebView का Local Entry Page.
 
 ---
 
+# LOCK 26 — स्वचालित अपडेट, पूर्ण File Audit और वास्तविक App Integration Gate
+
+यह LOCK 1–25, Protected Existing Files Lock, File Tracker तथा एक-Functional-File-per-Commit नियमों के अतिरिक्त बाध्यकारी है। यह सभी Functional Files के ADD और सभी अनुमत UPDATE पर लागू होगा।
+
+## 26A. उपयोगकर्ता के फोन पर पुनः इंस्टॉल का रोक-नियम
+
+1. उपयोगकर्ता को नया APK इंस्टॉल/पुराना App हटाकर पुनः इंस्टॉल करने के लिए तब तक नहीं कहा जाएगा जब तक सुरक्षित Automatic/In-App Update System विकसित, एकीकृत और वास्तविक Android Device पर परीक्षणित न हो जाए।
+2. इस Gate के पूरा होने से पहले सामान्य विकास के लिए उपयोगकर्ता से बार-बार APK इंस्टॉल कराने का अनुरोध निषिद्ध है। आवश्यक परीक्षण उपलब्ध CI, emulator/instrumentation, source-level और developer-controlled validation से किए जाएँ; वास्तविक Device प्रमाण के बिना Device PASS नहीं लिखा जाएगा।
+3. Update System को वास्तविक Main App में जुड़ा और उपयोगकर्ता के लिए उपलब्ध होना चाहिए। केवल updater file, GitHub workflow, release artifact, version endpoint या UI placeholder बनाना पर्याप्त नहीं है।
+4. Asset/Web layer (HTML, CSS, JavaScript और स्वीकृत स्थानीय संसाधन) के updates ऐप के निजी storage में versioned packages के रूप में डाउनलोड, verify और activate किए जा सकें। लागू करने से पहले manifest, version compatibility, per-file/whole-package SHA-256 तथा cryptographic signature सत्यापित हों।
+5. Update application atomic हो: नया package पूर्ण और सत्यापित होने से पहले active version न बदले। Activation असफल होने पर पिछले working version पर rollback हो। वर्तमान working assets का सुरक्षित fallback और offline launch बना रहे।
+6. Update checker में network failure, timeout, interrupted download, low storage, corrupt archive, replay/downgrade attempt, incompatible version और signature/hash mismatch के लिए स्पष्ट, सुरक्षित behavior तथा उपयोगकर्ता को समझ आने वाला status हो।
+7. Native Android/Kotlin code बदलने पर समान Application ID और स्थायी रूप से सुरक्षित release signing identity वाले versioned APK/App Bundle का Android-supported update path हो। Android के package-installer/user-consent नियमों को bypass नहीं किया जाएगा। इसे बिना उपयोगकर्ता की स्वीकृति के silent install का दावा नहीं किया जाएगा।
+8. वर्तमान Debug APK signing key को स्थायी signing identity न माना जाए। स्थायी key migration की योजना, certificate continuity, versionCode, data backup/restore प्रभाव और rollback path जाँचे बिना मौजूदा App को uninstall करने या नए APK से बदलने का निर्देश नहीं दिया जाएगा।
+9. Automatic/In-App Update System तभी **पूर्ण** माना जाएगा जब signed asset update, same-app native APK update route जहाँ आवश्यक हो, integrity checks, rollback, offline fallback, version compatibility और वास्तविक Device end-to-end परिणाम logs सहित सफल हों।
+10. उपरोक्त सभी प्रमाण और डेटा-संरक्षण योजना के दस्तावेज़ीकृत होने के बाद ही उपयोगकर्ता को आवश्यक one-time bootstrap/migration install के लिए कहा जा सकता है। उसके बाद हर स्वीकृत update को उसी installed App तक पहुँचाने की व्यवस्था बनी रहनी चाहिए; अनावश्यक uninstall/reinstall नहीं कराया जाएगा।
+
+## 26B. प्रत्येक ADD और UPDATE से पहले अनिवार्य सूक्ष्म Source Audit
+
+हर नई Functional File ADD करने और हर अनुमत मौजूदा Functional File UPDATE करने से पहले उसी सक्रिय File तथा उसके प्रत्यक्ष/अप्रत्यक्ष dependencies का वर्तमान `main` source पर आधारित audit अनिवार्य होगा। कम-से-कम:
+
+1. Exact path, file type, current blob SHA, ADD/UPDATE scope और संबंधित lock/protected-file स्थिति।
+2. मौजूदा code, imports/exports, callers, load order, module registration और वास्तविक dependency graph।
+3. Public API, JSON/WebMessage contracts, DOM selectors/events, Kotlin/Android APIs, browser/WebView APIs तथा input/output schemas।
+4. Runtime/SDK/minSdk/targetSdk और dependency-version compatibility।
+5. Initialization, lifecycle, concurrency, cancellation, timeout, error propagation, resource ownership और cleanup।
+6. Text, Sanskrit original-text immutability, voice identity, audio/PCM format, byte length, sample rate, channel, buffer/chunk sequencing और data integrity जहाँ लागू हों।
+7. Security: origin/main-frame restrictions, URI/file access, payload bounds, path traversal, signature/hash checks, storage isolation, permissions और update trust chain जहाँ लागू हो।
+8. Offline behavior, network loss behavior और यह कि कोई mandatory cloud inference, paid remote model/service या remote runtime dependency तो नहीं आ रही।
+9. Existing Main App के वास्तविक UI/lifecycle से integration path तथा पुराने behavior पर regression impact।
+10. हर confirmed deficiency/error का correction plan; unresolved Critical/High risk पर commit रोकना।
+
+Audit केवल syntax scan, file-name inspection, grep, stub या class presence नहीं होगा। संबंधित source code और वास्तविक callers पढ़ना अनिवार्य है। संरक्षित फाइलों को बदलने की अनुमति इस LOCK से नहीं मिलती; उनके लिए मौजूदा Protected Files Lock और अलग पूर्व अनुमति लागू रहेगी।
+
+## 26C. Commit से पहले न्यूनतम तीन सार्थक सफल Tests
+
+हर ADD/UPDATE के बाद और Commit से पहले कम-से-कम तीन अलग उद्देश्यों वाले संबंधित Tests वास्तविक परिणामों सहित PASS होने चाहिए:
+
+1. **TEST 1 — Source/Contract/Compatibility:** syntax/parse, imports/exports, exact path, API/message contract, data schema, dependency और platform compatibility।
+2. **TEST 2 — Functional/Boundary/Security:** उसी file की वास्तविक behavior testing—valid/invalid input, boundary sizes, error paths, cancellation/lifecycle, origin/permission/security अथवा audio/PCM correctness जहाँ लागू हो।
+3. **TEST 3 — Main App Integration/Regression:** मौजूदा Swar-Sadhika Main App के वास्तविक call/load path से परीक्षण; यह साबित हो कि बदलाव वास्तविक App behavior या App-used capability देता है और पुराने आवश्यक कार्यों को नहीं तोड़ता।
+
+अतिरिक्त नियम:
+
+- तीनों Tests अलग उद्देश्य वाले हों; एक ही command के तीन समान assertions को तीन Tests नहीं गिना जाएगा।
+- वास्तविक command, output, CI run/log या device/emulator evidence दर्ज होगा।
+- Mock/stub-only test को native runtime, वास्तविक TTS, PCM, WebView, singing output या Device Integration PASS नहीं माना जाएगा।
+- जिस device test को उपलब्ध साधनों से चलाया नहीं जा सकता, वह PENDING रहेगा; उसे सफल परीक्षण की जगह नहीं गिना जाएगा।
+- Integration Test में वास्तविक Main App dependency/caller और runtime behavior का प्रमाण आवश्यक है। Disconnected, unused, dead-code, placeholder या केवल compile होने वाली file स्वीकार नहीं होगी।
+- तीन आवश्यक Tests, audit और risk closure पूरे न हों तो Commit निषिद्ध है। सुविधा के लिए पहले Commit करके बाद में integration जोड़ना मना है।
+
+## 26D. पूर्ण App Integration और एक-फाइल Commit Gate
+
+1. हर ADD/UPDATE फाइल वास्तविक Main App में load/call/register हो और वास्तविक उपयोगकर्ता प्रवाह या App-used capability में प्रत्यक्ष योगदान करे।
+2. किसी नई file को complete तभी माना जाएगा जब dependency path, caller, runtime ownership, failure handling, cleanup और App behavior tests प्रमाणित हों।
+3. केवल build success, APK assembly, syntax success, mock output, documentation, UI label या GitHub Commit से integration/completion घोषित नहीं होगी।
+4. एक समय में केवल एक Functional File सक्रिय होगी। एक Functional Commit में केवल वही एक अंतिम Repository File ADD या UPDATE होगी; tracker/governance जैसी अलग अनुमति-प्राप्त दस्तावेज़ी कार्रवाई को Functional File के Commit में नहीं मिलाया जाएगा।
+5. हर Commit से पहले Audit Report, Risk Report, तीनों Tests के परिणाम और Integration Evidence दर्ज होंगे।
+6. Commit के बाद exact Main/PR path, blob SHA, commit SHA, CI और regression status पुनः सत्यापित होंगे। PR में होना Main Merge नहीं है; CI PASS होना Device PASS नहीं है।
+7. वर्तमान file या उसके required evidence अधूरे हों तो अगली Functional File पर न बढ़ा जाए। LOCK 25 के Native Kotlin → JavaScript Bridge runtime evidence gate तथा सभी पुराने locks यथावत लागू रहेंगे।
+8. File Tracker में केवल प्रमाणित अवस्था लिखी जाएगी; Pending/Blocked/Failed परिणाम को PASS या complete में नहीं बदला जाएगा।
+
+## 26E. अनिवार्य समापन मानदंड
+
+किसी भी Functional File की रिपोर्ट में स्पष्ट रूप से ये परिणाम दिए जाएँ: exact path और ADD/UPDATE, source audit, dependencies, risk closure, TEST 1/2/3 वास्तविक परिणाम, Main App integration path, CI/commit evidence, device test स्थिति और अगली निर्धारित फाइल का path/type/purpose/entry condition।
+
+Swar-Sadhika को पूर्ण तभी माना जाएगा जब मूल Sanskrit Text → वास्तविक स्थानीय Offline TTS → सुरक्षित वास्तविक PCM Transfer → सभी आवश्यक Speech-to-Singing DSP stages → अंतिम A Cappella Playback तथा सुरक्षित installed-App update workflow वास्तविक Android Device पर end-to-end प्रमाणित हों।
+
 # अंतिम बाध्यकारी घोषणा
 
 Swar-Sadhika की सफलता का मापदंड केवल 18 files, 4 package copies,
@@ -697,7 +765,7 @@ CI workflows या source groups पूरा करना नहीं है�
 → मधुर A Cappella Singing Output.
 
 हर नई file का पूर्ववर्ती files के साथ Audit होगा।
-LOCK 25 का Merge और Evidence Gate अनिवार्य रहेगा।
+LOCK 25 का Merge और Evidence Gate तथा LOCK 26 का Automatic Update, Full Audit, Three-Test और Main App Integration Gate अनिवार्य रहेगा।
 वास्तविक Integration प्रमाणित होगा।
 Risk Report बनेगी।
 कम-से-कम 3 सार्थक Tests PASS होंगे।
