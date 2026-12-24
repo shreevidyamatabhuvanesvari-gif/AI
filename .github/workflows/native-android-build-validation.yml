@@ -43,16 +43,37 @@ jobs:
         with:
           packages: 'platform-tools'
 
-      - name: Install Android API 37 preview packages
+      - name: Install Android API 37.0 platform and Build Tools
         shell: bash
         run: |
           set -euo pipefail
-          sdkmanager --list --channel=3 | tee "$RUNNER_TEMP/android-sdk-packages.txt"
-          grep -F 'platforms;android-37' "$RUNNER_TEMP/android-sdk-packages.txt"
-          grep -F 'build-tools;37.0.0' "$RUNNER_TEMP/android-sdk-packages.txt"
-          sdkmanager --channel=3 "platforms;android-37" "build-tools;37.0.0"
-          test -s "$ANDROID_HOME/platforms/android-37/android.jar"
+          sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+
+          platform_dir="$ANDROID_HOME/platforms/android-37.0"
+          test -s "$platform_dir/android.jar"
+          grep -Eq '^AndroidVersion.ApiLevel=37
+
+      - name: Compile debug APK
+        shell: bash
+        working-directory: android
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon clean assembleDebug
+          test -s app/build/outputs/apk/debug/app-debug.apk
+ "$platform_dir/source.properties"
           test -x "$ANDROID_HOME/build-tools/37.0.0/aapt2"
+
+          # AGP resolves compileSdk = 37 using the legacy android-37 hash.
+          # The SDK repository publishes the matching API 37.0 platform under
+          # android-37.0, so expose that exact installed package at the lookup path.
+          legacy_dir="$ANDROID_HOME/platforms/android-37"
+          if [[ -e "$legacy_dir" || -L "$legacy_dir" ]]; then
+            test -L "$legacy_dir"
+            test "$(readlink -f "$legacy_dir")" = "$(readlink -f "$platform_dir")"
+          else
+            ln -s "android-37.0" "$legacy_dir"
+          fi
+          test -s "$legacy_dir/android.jar"
 
       - name: Compile debug APK
         shell: bash
