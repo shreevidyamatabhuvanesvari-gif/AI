@@ -380,9 +380,11 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           emulator-boot-timeout: 600
+          working-directory: android
           script: |
             set +e
-            cd android
+            pwd
+            test -x ./gradlew || exit 127
             ./gradlew --no-daemon clean connectedDebugAndroidTest --stacktrace
             test_status=$?
             adb logcat -d > ../native-bridge-emulator-logcat.txt
