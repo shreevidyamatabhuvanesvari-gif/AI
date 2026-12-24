@@ -69,9 +69,20 @@ class NativeBridgeInstrumentedTest {
         for (index in 0 until voices.length()) {
             assertFalse(voices.getJSONObject(index).getBoolean("networkRequired"))
         }
-        assertEquals(capabilityResult.getInt("offlineVoiceCount"), voices.length())
+
+        // Voice discovery can complete after the first capability snapshot.
+        // Read a fresh snapshot after the catalog is returned; do not compare
+        // an initialization-time count with a later, fully initialized catalog.
+        val readyCapabilities = awaitBridgeSuccess("bridge.capabilities", null, 30000)
+            .getJSONObject("result")
+        assertTrue(readyCapabilities.getBoolean("nativeTtsReady"))
+        assertEquals(voices.length(), readyCapabilities.getInt("offlineVoiceCount"))
+        assertEquals(voices.length() > 0, readyCapabilities.getBoolean("offlineSynthesis"))
+        assertTrue(readyCapabilities.getBoolean("pcmFileOutput"))
+
         android.util.Log.i("SwarSadhikaRuntime",
-            "WEBMESSAGE_ROUND_TRIP=PASS; OFFLINE_VOICE_CATALOG=PASS; voiceCount=" + voices.length())
+            "WEBMESSAGE_ROUND_TRIP=PASS; OFFLINE_VOICE_CATALOG=PASS; " +
+                "TTS_READY_CAPABILITIES=PASS; voiceCount=" + voices.length())
     }
 
     @Test
