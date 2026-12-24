@@ -144,6 +144,19 @@ index.html में बदलाव पर विचार तभी होग�
 7. Sanskrit TTS Engine और ai-app-validation.yml पर कोई अपवाद नहीं होगा।
 8. मौजूदा code में बदलाव की आवश्यकता दिखे तो पहले अलग integration design, compatibility layer या नया file path जाँचा जाएगा।
 
+### LOCK 7A — केवल स्थायी Android Instrumentation Test File का सीमित UPDATE अपवाद
+
+यह अपवाद केवल निम्न सटीक path पर लागू होगा:
+`android/app/src/androidTest/java/com/swarsadhika/ai/NativeBridgeInstrumentedTest.kt`
+
+1. इस फाइल को केवल तभी UPDATE किया जा सकता है जब वास्तविक Emulator/Device Runtime Report किसी reproducible test defect को प्रमाणित करे—जैसे asynchronous initialization race, stale snapshot assertion, test harness timing या गलत test expectation। केवल test fail होना production defect का प्रमाण नहीं माना जाएगा।
+2. हर UPDATE से पहले exact failing assertion, संबंधित production contract, report/log evidence, न्यूनतम diff और regression risk का source audit किया जाएगा।
+3. इस अपवाद से कोई production Functional File, Kotlin Native Bridge, HTML, TTS Engine, Gradle/Manifest या कोई दूसरी Test/Governance File UPDATE करने की अनुमति नहीं मिलती।
+4. परीक्षण कमजोर करना, assertion हटाना, timeout को असीमित करना, test skip/assumption जोड़कर failure छिपाना या केवल CI green करने के लिए behavior बदलना निषिद्ध है।
+5. संशोधित test को कम-से-कम तीन अलग सार्थक Runtime Tests सहित वास्तविक Android Emulator पर चलाया जाएगा; सभी आवश्यक tests PASS हों और XML/log evidence सुरक्षित हो।
+6. UPDATE एक अलग Commit में केवल इसी एक Test File पर होगा। Post-commit CI/Emulator पुनः चलाकर स्थायी Repository File से PASS सत्यापित किए बिना इसे पूर्ण नहीं माना जाएगा।
+7. यह अपवाद इस Test File के सीमित maintenance तक है; LOCK 25 के Native TTS/WebMessage/PCM gates, one-file-per-commit नियम और हर दूसरी Functional File की ADD-only सुरक्षा अपरिवर्तित रहेंगे।
+
 # LOCK 8 — हर नई फाइल का पूर्ववर्ती Source Audit
 
 हर नई फाइल बनाने से पहले उससे संबंधित सभी पहले से बनी फाइलों और वास्तविक Source Code का Audit होगा।
