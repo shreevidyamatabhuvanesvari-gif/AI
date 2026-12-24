@@ -96,7 +96,8 @@ class MainActivity : Activity() {
                     ) {
                         if (!isMainFrame || !isTrustedOrigin(sourceOrigin)) return
                         if (message.type != WebMessageCompat.TYPE_STRING) return
-                        nativeAudioBridge.handleMessage(message.data, replyProxy)
+                        val data = message.data ?: return
+                        nativeAudioBridge.handleMessage(data, replyProxy)
                     }
                 }
             )
@@ -203,6 +204,10 @@ class NativeAudioBridge(context: Context) {
     }
 
     private val progressListener = object : UtteranceProgressListener() {
+        override fun onStart(utteranceId: String) {
+            // Synthesis progress is completed asynchronously by onDone or onError.
+        }
+
         override fun onDone(utteranceId: String) {
             val operation = pending.remove(utteranceId) ?: return
             val metadata = inspectPcmWav(operation.file)
