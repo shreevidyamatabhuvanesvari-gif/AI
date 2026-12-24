@@ -5,8 +5,8 @@
 - कुल निर्धारित अंतिम फाइलें: **18**
 - अनिवार्य अंतिम फाइलें: **17**
 - वैकल्पिक अंतिम फाइलें: **1**
-- स्थिति का आधार: `main` branch, commit `0c56c95d7082e70192a5725ad21d0dc7d56e792b`
-- अंतिम स्थिति सत्यापन: **24 दिसंबर 2026**
+- स्थिति का आधार: `main` branch, commit `f4580a4d60aacfe6d0592aaeae9934b091c10214`
+- अंतिम स्थिति सत्यापन: **24 दिसंबर 2026, PR #13 Merge तथा APK Export Run #2 के बाद**
 
 ## “घटक” का अर्थ — मूल स्रोत फाइलों का समूह
 
@@ -99,14 +99,14 @@
 | 7 | `android/gradlew.bat` | अनिवार्य | लॉक रिकॉर्ड में संख्या निर्दिष्ट नहीं | ✅ Main Branch में मौजूद; Windows wrapper script. |
 | 8 | `android/app/build.gradle.kts` | अनिवार्य | लॉक रिकॉर्ड में संख्या निर्दिष्ट नहीं | ✅ Main Branch में मौजूद; Android app module build configuration. |
 | 9 | `android/app/src/main/AndroidManifest.xml` | अनिवार्य | लॉक रिकॉर्ड में संख्या निर्दिष्ट नहीं | ✅ Main Branch में मौजूद; app manifest और MainActivity class declaration. |
-| 10 | `android/app/src/main/java/com/swarsadhika/ai/NativeAudioBridge.kt` | अनिवार्य | 9 मूल फाइलें → 1 अंतिम फाइल | 🟡 PR #11 खुला, Main में merge नहीं। वर्तमान कोड MainActivity + origin-restricted WebMessage handshake तक सीमित है; nativeTts=false और pcmInput=false हैं। 30 stub-based checks रिपोर्ट किए गए; वास्तविक TTS/PCM, APK compile और device test बाकी। |
+| 10 | `android/app/src/main/java/com/swarsadhika/ai/NativeAudioBridge.kt` | अनिवार्य | 9 मूल फाइलें → 1 अंतिम फाइल | ✅ Main में मौजूद; PR #11 का Kotlin Bridge `de27ce0...` पर merge हुआ और PR #13 ने उसी consolidated file में Android WebView File Chooser तथा Fullscreen callbacks जोड़े। PR #13 Merge Commit: `f4580a4d60aacfe6d0592aaeae9934b091c10214`; blob SHA: `3dcd954aec7c5382d1b7f5547e606068a604ed18`. Android Build Validation Run #18 PASS; configuration validation Run #29 PASS। APK Export Run #2 PASS। वास्तविक फ़ोन पर File Picker/Fullscreen, WebMessage round-trip, Native TTS और PCM परीक्षण अभी PENDING हैं; Bridge का JS UI integration अभी उपलब्ध नहीं। |
 | 11 | `android/app/src/main/res/values/app-values.xml` | अनिवार्य | 5 मूल फाइलें → 1 अंतिम XML फाइल | ⬜ बनानी शेष। Locked inventory में रहेगा; स्क्रीनशॉट की मुख्य PCM pipeline के लिए प्रत्यक्ष runtime prerequisite अभी सिद्ध नहीं, क्योंकि Manifest फिलहाल Android system theme उपयोग करता है। वास्तविक App resource references के अनुसार बनाया जाएगा। |
 | 12 | `assets/js/native/native-audio-bridge.js` | अनिवार्य | 4 मूल फाइलें → 1 अंतिम फाइल | ⬜ बनानी शेष; Kotlin WebMessage contract से वास्तविक request/response, voice listing, TTS synthesis और PCM chunk transfer जोड़ना होगा। |
 | 13 | `assets/js/native/pcm-speech-to-singing-engine.js` | अनिवार्य | 4 मूल फाइलें → 1 अंतिम फाइल | ⬜ बनानी शेष; वास्तविक PCM पर Pitch, Duration/Time-Stretch, Formant और Output processing लागू करना होगा; केवल API/stub पर्याप्त नहीं। |
 | 14 | `tests/native-audio-pipeline.test.mjs` | अनिवार्य | 3 मूल फाइलें → 1 अंतिम फाइल | ⬜ बनानी शेष; हर processing stage, PCM format, transfer, clipping, duration, pitch/formant और end-to-end contract के अलग tests. |
 | 15 | `android/app/src/test/java/com/swarsadhika/ai/NativeAudioBridgeUnitTest.kt` | अनिवार्य | लॉक रिकॉर्ड में संख्या निर्दिष्ट नहीं | ⬜ बनानी शेष; validator, voice filtering, WAV/PCM decoding, chunking और lifecycle के unit tests। मौजूदा app Gradle file में अलग test dependency/runner घोषित नहीं; बिना पुराने build file बदले test execution का तरीका audit करना होगा। |
 | 16 | `android/app/src/androidTest/java/com/swarsadhika/ai/NativeBridgeInstrumentedTest.kt` | अनिवार्य | लॉक रिकॉर्ड में संख्या निर्दिष्ट नहीं | ⬜ बनानी शेष; वास्तविक WebViewAssetLoader, local page/module imports, WebMessage security और Android TTS/PCM pipeline का device/emulator test। Runner/dependency पहले audit होगा। |
-| 17 | `.github/workflows/native-android-validation.yml` | अनिवार्य | लॉक रिकॉर्ड में संख्या निर्दिष्ट नहीं | ✅ Main Branch में मौजूद; PR #11 पर successful run केवल Gradle help/projects configuration जाँचता है, APK assembleDebug नहीं। |
+| 17 | `.github/workflows/native-android-validation.yml` | अनिवार्य | लॉक रिकॉर्ड में संख्या निर्दिष्ट नहीं | ✅ Main Branch में मौजूद; Merge के बाद Run #29 में Gradle settings और plugin-resolution validation PASS। यह APK assembly या Device Runtime का विकल्प नहीं है। |
 | 18 | `tools/native-bridge-project-generator.mjs` | वैकल्पिक | लॉक रिकॉर्ड में संख्या निर्दिष्ट नहीं | ⬜ वैकल्पिक Master Generator; 17 अनिवार्य फाइलों के बाद आवश्यकता होने पर. |
 
 जहाँ मूल फाइलों की संख्या लॉक किए गए विवरण में उपलब्ध नहीं है, वहाँ कोई संख्या अनुमान से नहीं भरी गई है।
@@ -130,42 +130,48 @@
 
 | क्रम | अतिरिक्त Android package path | स्रोत / उद्देश्य | स्थिति |
 |---:|---|---|---|
-| P1 | android/app/src/main/assets/index.html | repository root के मौजूदा index.html की byte-equivalent packaged copy; WebView entry page. | ⬜ ADD शेष; अगली निर्धारित फाइल. |
-| P2 | android/app/src/main/assets/assets/js/tts/sanskrit-tts-engine.js | मौजूदा root assets/js/tts/sanskrit-tts-engine.js की packaged copy; index की relative import path resolve करती है. | ⬜ ADD शेष. |
-| P3 | android/app/src/main/assets/assets/js/native/native-audio-bridge.js | root assets/js/native/native-audio-bridge.js की packaged copy; Native Bridge client. | ⬜ ADD शेष; root source #12 बनने के बाद. |
-| P4 | android/app/src/main/assets/assets/js/native/pcm-speech-to-singing-engine.js | root assets/js/native/pcm-speech-to-singing-engine.js की packaged copy; PCM processor. | ⬜ ADD शेष; root source #13 बनने के बाद. |
+| P1 | android/app/src/main/assets/index.html | repository root के मौजूदा index.html की byte-equivalent packaged copy; WebView entry page. | ✅ Main में मौजूद; APK में Git blob SHA `c0e71b579969a1dbe9eb2201ef436909d35fd29a` root index से मेल खाता है। |
+| P2 | android/app/src/main/assets/assets/js/tts/sanskrit-tts-engine.js | मौजूदा root assets/js/tts/sanskrit-tts-engine.js की packaged copy; index की relative import path resolve करती है. | ✅ Main में मौजूद; APK में Git blob SHA `3215557b0277a57628203df0d42cec14fcddfced` root TTS source से मेल खाता है। |
+| P3 | android/app/src/main/assets/assets/js/native/native-audio-bridge.js | root assets/js/native/native-audio-bridge.js की packaged copy; Native Bridge client. | ⬜ शेष; पहले root source #12 और LOCK 25 runtime gate पूरा होना चाहिए. |
+| P4 | android/app/src/main/assets/assets/js/native/pcm-speech-to-singing-engine.js | root assets/js/native/pcm-speech-to-singing-engine.js की packaged copy; PCM processor. | ⬜ शेष; पहले root source #13. |
 
 **Packaging contract:** Android package path की प्रत्येक copy अपने root source की byte-equivalent हो। Tests में hash/content parity जाँची जाए। WebViewAssetLoader का /assets/index.html URL और index की ./assets/js/tts/sanskrit-tts-engine.js import path वास्तविक APK में resolve हो। Native Kotlin Activity को trusted main frame पर Native JS module bootstrap करना होगा; native JS files का केवल मौजूद होना integration नहीं माना जाएगा।
 
-## 18-फाइल संरचना से अलग अतिरिक्त CI फाइल
+## 18-फाइल संरचना से अलग अतिरिक्त CI फाइलें
 
-.github/workflows/native-android-build-validation.yml 18-फाइल lock का हिस्सा नहीं है। PR #12 खुली है; इसमें एक changed file है। Workflow run 51451870801 में **Set up Android SDK** step विफल हुआ: sdkmanager ने platforms;android-37 package नहीं पाया। इसलिए **Compile debug APK** step skipped हुआ। इसे APK build failure के बजाय SDK setup blocker के रूप में दर्ज किया गया है; actual APK build अभी चला ही नहीं और प्रमाणित नहीं है।
-
-PR #11 का run 51445812954 सफल है, लेकिन यह native-android-validation.yml का Gradle configuration/help/projects validation है; इसे APK compilation या Android device validation न माना जाए।
+- `.github/workflows/native-android-build-validation.yml` अलग Android Build workflow है। Merge के बाद PR #13 Build Run #17 और main Push Run #18 में `assembleDebug` तथा APK file presence validation PASS हुए। Main Run #18: https://github.com/shreevidyamatabhuvanesvari-gif/AI/actions/runs/51617091598
+- `.github/workflows/native-android-validation.yml` configuration-only workflow है; main Run #29 में Gradle settings/plugin resolution PASS हुआ। इसे APK compile या Device Runtime न माना जाए: https://github.com/shreevidyamatabhuvanesvari-gif/AI/actions/runs/51617091574
+- `.github/workflows/native-android-apk-export.yml` फिलहाल केवल branch `add/native-android-apk-export-main-f4580a4d-20261224` पर मौजूद है, Main में merge नहीं। Run #2 ने current main commit से Debug APK बनाया और 14 दिनों के लिए Artifact प्रकाशित किया: https://github.com/shreevidyamatabhuvanesvari-gif/AI/actions/runs/51618119182
+  - Artifact ID: `17782085017`
+  - Expires: `2027-01-07T15:49:20Z` (14 दिन)
+  - APK size: `1,493,988` bytes
+  - APK SHA-256: `9330aa5de506b33ad68c841e1a9170813d6badc33fdf6999776d45d7641540e4`
+  - Artifact ZIP SHA-256: `be5b9dce2efef60383e526b52432922196b4a51154618705ee8d5e4c5ecc503c`
+  - APK के DEX में `onShowFileChooser`, `onShowCustomView`, `onHideCustomView` मौजूद पाए गए; packaged index और TTS assets के Git blob IDs root source के बराबर हैं।
+  - APK अभी Debug certificate से signed है। इस build का SHA-256 certificate fingerprint `05:BF:63:AB:8D:9A:8A:E9:F0:E9:51:B5:D7:E7:22:8A:22:0A:70:9E:4A:D4:47:30:0F:08:EA:7D:6E:88:80:A0` है। पहले वितरित APK के fingerprint से यह अलग है; इसलिए यह मौजूदा Debug APK पर in-place update नहीं होगा। स्थायी Release Signing Key और one-time migration लंबित है।
 
 ## अभी तक उपलब्ध वास्तविक फाइलों की स्थिति — स्क्रीनशॉट pipeline के संदर्भ में
 
-- main में locked files #1–#9 और #17 मौजूद हैं।
-- मूल Web App की root index.html और root assets/js/tts/sanskrit-tts-engine.js मौजूद हैं; लेकिन Android packaged copies P1/P2 अभी नहीं हैं।
-- Kotlin final path #10 केवल PR #11 में है, Main में नहीं। उसका वर्तमान implementation Native TTS या PCM input नहीं देता (nativeTts=false, pcmInput=false)।
-- root JS files #12/#13, test files #14/#15/#16 और Android package copies P1–P4 शेष हैं।
-- #11 app-values.xml और #18 optional generator भी शेष हैं।
-- किसी actual offline TTS audio file, PCM transfer या sung output का device proof अभी उपलब्ध नहीं है।
+- Main में locked files #1–#10 और #17 मौजूद हैं; #10 में WebView File Chooser/Fullscreen Android callbacks भी शामिल हैं।
+- Android package copies P1/P2 पहले से Main में हैं और APK के अंदर root sources की byte-equivalent पाई गईं।
+- Root JS files #12/#13, #11 app-values.xml, test files #14/#15/#16 तथा P3/P4 package copies शेष हैं।
+- #18 optional Master Generator बाद के लिए सुरक्षित है।
+- Native Kotlin TTS/WAV implementation source में मौजूद है, लेकिन वास्तविक फोन पर TTS voice enumeration, WAV/PCM generation, PCM URL fetch और trusted WebMessage round-trip अभी सिद्ध नहीं हैं।
+- इस समय कोई वास्तविक processed singing output या Android device listening evidence उपलब्ध नहीं है।
 
 ## फाइल क्रम और अगला कार्य
 
 Locked inventory का मूल क्रम सुरक्षित रहेगा, लेकिन screenshot pipeline चालू करने के लिए Android asset packaging dependency पहले पूरी करनी होगी। Functional additions एक-एक करके ही होंगी।
 
-**अगली निर्धारित फाइल:**
-- Path: android/app/src/main/assets/index.html
-- प्रकार: **नई फाइल (ADD)**
-- स्रोत: repository root की मौजूदा index.html; उसे overwrite या edit नहीं करना है।
-- उद्देश्य: Android WebView के APP_ENTRY_URL (https://appassets.androidplatform.net/assets/index.html) के लिए local entry page देना।
-- न्यूनतम परीक्षण: (1) copied file और root file का byte/hash parity, (2) सभी relative imports/assets के target path की मौजूदगी/योजना जाँच, (3) WebViewAssetLoader URL-to-asset path contract test।
-- जोखिम: केवल entry page जोड़ने से TTS module अभी resolve नहीं होगा; P2 भी जोड़ना होगा। इसे पूर्ण App launch का दावा नहीं माना जाएगा।
-- अगली dependency: P2 packaged Sanskrit TTS engine; उसके बाद #10 का वास्तविक native bridge integration और P3/P4 copies, फिर end-to-end tests.
+**अगला निर्धारित कार्य — LOCK 25 Runtime Evidence Gate:**
 
-
+- वर्तमान APK: Artifact `17782085017`, Run #2 — https://github.com/shreevidyamatabhuvanesvari-gif/AI/actions/runs/51618119182
+- APK SHA-256: `9330aa5de506b33ad68c841e1a9170813d6badc33fdf6999776d45d7641540e4`
+- पहले वास्तविक Android फोन पर File Picker (एकाधिक फोटो/वीडियो), चयन हटाना, Fullscreen Enter/Exit और Back behavior जाँचना है।
+- इसके बाद Trusted Main Frame से `SwarSadhikaAndroid` के `bridge.capabilities`, `tts.listVoices`, `tts.synthesize` तथा `/native-pcm/` WAV resource का वास्तविक command/response/audio सत्यापन करना है। यदि डिवाइस पर offline Hindi/Sanskrit Voice उपलब्ध न हो तो उसे स्पष्ट रूप से PENDING/FAILURE दर्ज करना है; अनुमान से PASS नहीं।
+- फोन पर यह Debug APK मौजूदा स्थापित Debug APK के ऊपर update नहीं होगा, क्योंकि Debug signing certificate fingerprint अलग है। किसी भी uninstall से पहले लोकल चैट/अन्य डेटा का संरक्षण सुनिश्चित करना होगा; स्थायी Signing Key के साथ one-time migration योजना आवश्यक है।
+- **अगली Functional File (LOCK 25 पूरा होने के बाद ही):** `assets/js/native/native-audio-bridge.js` — प्रकार ADD; 4 मूल JavaScript स्रोतों का एक consolidated module। अभी इसे जोड़ना/Commit करना निषिद्ध है।
+- न्यूनतम Gate: merged Kotlin source/contract re-audit; वास्तविक Android WebView Activity launch; WebMessage round-trip; वास्तविक offline TTS synthesis और PCM WAV/URL fetch; कम-से-कम तीन अलग tests व logs; unresolved critical/high risk बंद करना।
 
 ## आगे स्थिति कैसे अपडेट होगी
 
