@@ -514,12 +514,28 @@ export function mountNativeAudioBridge({
     return true;
   }
 
-  return Object.freeze({
+  let controller;
+  async function createSingingEngine(options = {}) {
+    if (closed) throw fail("BRIDGE_CLOSED", "Native Audio Bridge बंद हो चुका है।");
+    const module = await import("./pcm-speech-to-singing-engine.js");
+    if (!module || typeof module.createPcmSpeechToSingingEngine !== "function") {
+      throw fail("SINGING_ENGINE_UNAVAILABLE", "PCM Speech-to-Singing DSP Engine export उपलब्ध नहीं है।");
+    }
+    return module.createPcmSpeechToSingingEngine({
+      nativeBridge: controller,
+      window: win,
+      ...options
+    });
+  }
+
+  controller = Object.freeze({
     getCapabilities,
     listVoices,
     synthesize,
     cancel,
     fetchPcm,
+    createSingingEngine,
     close
   });
+  return controller;
 }
