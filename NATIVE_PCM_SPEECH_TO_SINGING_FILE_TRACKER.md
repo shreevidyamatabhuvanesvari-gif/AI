@@ -21,6 +21,62 @@
 
 **GitHub पर फिर भी एक Commit में केवल एक अंतिम निर्धारित फाइल ADD होगी।** यानी कई मूल स्रोत फाइलों का समेकित कार्य एक अंतिम फाइल में आएगा; कई अंतिम repository फाइलें एक ही Commit में नहीं जोड़ी जाएँगी।
 
+## मूल स्रोत फाइलों के लॉक किए गए पाँच समूह
+
+इन समूहों के नाम उपयोगकर्ता द्वारा 24 दिसंबर 2026 को स्पष्ट किए गए हैं। ये अलग-अलग प्रस्तावित स्रोत फाइलें हैं; इन्हें repository में अलग-अलग 18 अंतिम deliverables के रूप में ADD नहीं करना है। हर समूह का परिणाम सूची में दिया गया एक अंतिम consolidated file होगा।
+
+### समूह A — Android Kotlin Bridge
+9 मूल Kotlin फाइलें → 1 अंतिम Kotlin फाइल:
+1. `MainActivity.kt`
+2. `NativeTtsBridge.kt`
+3. `NativeTtsVoiceCatalog.kt`
+4. `NativeTtsFileSynthesizer.kt`
+5. `PcmFileValidator.kt`
+6. `PcmFileDecoder.kt`
+7. `PcmChunkStreamer.kt`
+8. `NativeBridgeLifecycle.kt`
+9. `NativeBridgeSecurity.kt`
+
+अंतिम फाइल: `android/app/src/main/java/com/swarsadhika/ai/NativeAudioBridge.kt`
+
+### समूह B — JavaScript Native Bridge
+4 मूल JavaScript फाइलें → 1 अंतिम JavaScript फाइल:
+1. `native-bridge-bootstrap.js`
+2. `native-tts-client.js`
+3. `pcm-transfer-client.js`
+4. `pcm-chunk-validator.js`
+
+अंतिम फाइल: `assets/js/native/native-audio-bridge.js`
+
+### समूह C — PCM Singing Processing
+4 मूल JavaScript फाइलें → 1 अंतिम JavaScript फाइल:
+1. `pcm-pitch-processor.js`
+2. `pcm-duration-processor.js`
+3. `pcm-formant-processor.js`
+4. `pcm-output-controller.js`
+
+अंतिम फाइल: `assets/js/native/pcm-speech-to-singing-engine.js`
+
+### समूह D — Android Resource XML
+5 मूल Android Resource XML फाइलें → 1 अंतिम XML फाइल:
+1. `strings.xml`
+2. `colors.xml`
+3. `themes.xml`
+4. `dimens.xml`
+5. `styles.xml`
+
+अंतिम फाइल: `android/app/src/main/res/values/app-values.xml`
+
+### समूह E — JavaScript परीक्षण
+3 मूल JavaScript test फाइलें → 1 अंतिम test फाइल:
+1. `native-bridge-contract.test.mjs`
+2. `pcm-transfer.test.mjs`
+3. `pcm-singing-engine.test.mjs`
+
+अंतिम फाइल: `tests/native-audio-pipeline.test.mjs`
+
+**महत्त्वपूर्ण:** स्रोत समूह की संख्या समेकन का आकार बताती है, गुणवत्ता/क्षमता का प्रमाण नहीं। प्रत्येक processing चरण का स्वतंत्र परीक्षण होगा। वास्तविक TTS PCM से singing conversion को केवल फाइलों के एकीकरण के आधार पर सफल नहीं माना जाएगा।
+
 ## स्थिति के निशान का अर्थ
 
 - **✅ Main Branch में मौजूद** — अंतिम फाइल Main Branch के वर्तमान tree में सत्यापित है।
