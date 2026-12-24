@@ -2,7 +2,10 @@ package com.swarsadhika.ai
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ContentResolver
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -16,6 +19,11 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.ValueCallback
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.FrameLayout
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewAssetLoader
@@ -34,9 +42,15 @@ import java.util.concurrent.ConcurrentHashMap
 /** Android entry point and origin-restricted WebMessage bridge for the packaged app. */
 class MainActivity : Activity() {
     private lateinit var webView: WebView
+    private lateinit var rootContainer: FrameLayout
     private lateinit var assetLoader: WebViewAssetLoader
     private lateinit var nativeAudioBridge: NativeAudioBridge
     private var bridgeListenerInstalled = false
+    private var pendingFileChooserCallback: ValueCallback<Array<Uri>>? = null
+    private var fullscreenCustomView: View? = null
+    private var fullscreenCustomViewCallback: WebChromeClient.CustomViewCallback? = null
+    private var previousSystemUiVisibility: Int? = null
+    private var previousFullscreenWindowFlag = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,6 +68,7 @@ class MainActivity : Activity() {
             )
             .build()
 
+        rootContainer = FrameLayout(this)
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -77,8 +92,32 @@ class MainActivity : Activity() {
                     request: WebResourceRequest
                 ): Boolean = !isAllowedAppResource(request.url)
             }
-            webChromeClient = WebChromeClient()
+            webChromeClient = object : WebChromeClient() {
+                override fun onShowFileChooser(
+                    webView: WebView,
+                    filePathCallback: ValueCallback<Array<Uri>>,
+                    fileChooserParams: WebChromeClient.FileChooserParams
+                ): Boolean = this@MainActivity.openFileChooser(filePathCallback, fileChooserParams)
+
+                override fun onShowCustomView(
+                    view: View,
+                    callback: WebChromeClient.CustomViewCallback
+                ) {
+                    this@MainActivity.showFullscreenCustomView(view, callback)
+                }
+
+                override fun onHideCustomView() {
+                    this@MainActivity.hideFullscreenCustomView(notifyPageCallback = false)
+                }
+            }
         }
+        rootContainer.addView(
+            webView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
 
         // WebMessageListener is restricted to the packaged origin and top-level frame.
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
@@ -104,8 +143,146 @@ class MainActivity : Activity() {
             bridgeListenerInstalled = true
         }
 
-        setContentView(webView)
+        setContentView(rootContainer)
         webView.loadUrl(APP_ENTRY_URL)
+    }
+
+    private fun openFileChooser(
+        callback: ValueCallback<Array<Uri>>,
+        chooserParams: WebChromeClient.FileChooserParams
+    ): Boolean {
+        // The packaged page requests ordinary image/video picking, not live camera capture.
+        // FileChooserParams.parseResult is only used for the matching createIntent flow.
+        if (chooserParams.isCaptureEnabled) {
+            callback.onReceiveValue(null)
+            return true
+        }
+
+        pendingFileChooserCallback?.onReceiveValue(null)
+        pendingFileChooserCallback = callback
+        return try {
+            startActivityForResult(chooserParams.createIntent(), FILE_CHOOSER_REQUEST_CODE)
+            true
+        } catch (_: ActivityNotFoundException) {
+            pendingFileChooserCallback = null
+            callback.onReceiveValue(null)
+            true
+        } catch (_: SecurityException) {
+            pendingFileChooserCallback = null
+            callback.onReceiveValue(null)
+            true
+        } catch (_: Exception) {
+            pendingFileChooserCallback = null
+            callback.onReceiveValue(null)
+            true
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != FILE_CHOOSER_REQUEST_CODE) {
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+
+        val callback = pendingFileChooserCallback
+        pendingFileChooserCallback = null
+        if (callback == null) return
+
+        val selectedUris = try {
+            if (resultCode == RESULT_OK) {
+                WebChromeClient.FileChooserParams.parseResult(resultCode, data)
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+        // A picker result is untrusted. Only content:// Uris from another provider
+        // may be returned to WebView; reject file:// and this app's private provider.
+        val safeUris = selectedUris
+            ?.filter(::isSafeFileChooserUri)
+            ?.distinct()
+            ?.takeIf { it.isNotEmpty() }
+            ?.toTypedArray()
+        callback.onReceiveValue(safeUris)
+    }
+
+    private fun isSafeFileChooserUri(uri: Uri): Boolean {
+        if (!ContentResolver.SCHEME_CONTENT.equals(uri.scheme, ignoreCase = true)) return false
+        val authority = uri.authority?.takeIf { it.isNotBlank() } ?: return false
+        return !authority.equals(packageName, ignoreCase = true) &&
+            !authority.startsWith("$packageName.", ignoreCase = true)
+    }
+
+    private fun showFullscreenCustomView(
+        view: View,
+        callback: WebChromeClient.CustomViewCallback
+    ) {
+        if (fullscreenCustomView != null) {
+            callback.onCustomViewHidden()
+            return
+        }
+
+        fullscreenCustomView = view
+        fullscreenCustomViewCallback = callback
+        val decorView = window.decorView
+        previousSystemUiVisibility = decorView.systemUiVisibility
+        previousFullscreenWindowFlag =
+            (window.attributes.flags and WindowManager.LayoutParams.FLAG_FULLSCREEN) != 0
+
+        try {
+            (view.parent as? ViewGroup)?.removeView(view)
+            webView.visibility = View.GONE
+            rootContainer.addView(
+                view,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+            window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            decorView.systemUiVisibility =
+                (View.SYSTEM_UI_FLAG_FULLSCREEN
+                    or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN)
+        } catch (_: Exception) {
+            hideFullscreenCustomView(notifyPageCallback = true)
+        }
+    }
+
+    private fun hideFullscreenCustomView(notifyPageCallback: Boolean) {
+        val activeView = fullscreenCustomView ?: return
+        val pageCallback = fullscreenCustomViewCallback
+        if (activeView.parent === rootContainer) rootContainer.removeView(activeView)
+        webView.visibility = View.VISIBLE
+
+        previousSystemUiVisibility?.let { window.decorView.systemUiVisibility = it }
+        previousSystemUiVisibility = null
+        if (previousFullscreenWindowFlag) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        }
+        previousFullscreenWindowFlag = false
+        fullscreenCustomView = null
+        fullscreenCustomViewCallback = null
+
+        if (notifyPageCallback) {
+            try { pageCallback?.onCustomViewHidden() } catch (_: Exception) {}
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (fullscreenCustomView != null) {
+            hideFullscreenCustomView(notifyPageCallback = true)
+            return
+        }
+        super.onBackPressed()
     }
 
     override fun onPause() {
@@ -119,6 +296,11 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        pendingFileChooserCallback?.onReceiveValue(null)
+        pendingFileChooserCallback = null
+        if (fullscreenCustomView != null) {
+            hideFullscreenCustomView(notifyPageCallback = false)
+        }
         if (::webView.isInitialized) {
             if (bridgeListenerInstalled) {
                 WebViewCompat.removeWebMessageListener(webView, BRIDGE_OBJECT_NAME)
@@ -159,6 +341,7 @@ class MainActivity : Activity() {
         const val ASSET_PATH_PREFIX = "/assets/"
         const val PCM_PATH_PREFIX = "/native-pcm/"
         const val APP_ENTRY_URL = APP_ORIGIN + ASSET_PATH_PREFIX + "index.html"
+        const val FILE_CHOOSER_REQUEST_CODE = 7301
         const val BRIDGE_OBJECT_NAME = "SwarSadhikaAndroid"
         const val BLOCKED_RESOURCE_BODY = "Blocked by the local-only app policy."
     }
