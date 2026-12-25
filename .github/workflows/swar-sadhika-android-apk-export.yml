@@ -1,0 +1,81 @@
+name: Swar-Sadhika Android APK Export
+
+on:
+  push:
+    branches:
+      - "add/android-apk-export-20261226"
+    paths:
+      - "android/**"
+      - ".github/workflows/swar-sadhika-android-apk-export.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swar-sadhika-apk-export-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-export:
+    name: Build and export Android debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out Android singing integration source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android API 37.0 platform and Build Tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --list --channel=3 > "$RUNNER_TEMP/android-sdk-packages.txt"
+          grep -E 'platforms;android-37\.0[[:space:]]' "$RUNNER_TEMP/android-sdk-packages.txt"
+          grep -F 'build-tools;37.0.0' "$RUNNER_TEMP/android-sdk-packages.txt"
+          sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+
+          platform_dir="$ANDROID_HOME/platforms/android-37.0"
+          test -s "$platform_dir/android.jar"
+          grep -F 'AndroidVersion.ApiLevel=37' "$platform_dir/source.properties"
+          test -x "$ANDROID_HOME/build-tools/37.0.0/aapt2"
+
+          legacy_dir="$ANDROID_HOME/platforms/android-37"
+          if [[ -e "$legacy_dir" || -L "$legacy_dir" ]]; then
+            test -L "$legacy_dir"
+            test "$(readlink -f "$legacy_dir")" = "$(readlink -f "$platform_dir")"
+          else
+            ln -s "android-37.0" "$legacy_dir"
+          fi
+          test -s "$legacy_dir/android.jar"
+
+      - name: Build APK
+        shell: bash
+        working-directory: android
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon clean assembleDebug
+          apk="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$apk"
+          sha256sum "$apk"
+          stat --format='APK size: %s bytes' "$apk"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$apk"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$apk" | grep -E "^package:|^sdkVersion:|^targetSdkVersion:"
+
+      - name: Export APK for installation testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: swar-sadhika-debug-apk-20261226
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
