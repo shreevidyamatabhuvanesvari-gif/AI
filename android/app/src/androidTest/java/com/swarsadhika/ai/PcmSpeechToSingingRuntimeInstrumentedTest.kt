@@ -38,7 +38,24 @@ class PcmSpeechToSingingRuntimeInstrumentedTest {
         if (::scenario.isInitialized) scenario.close()
     }
 
+    private fun awaitNativeTtsReady() {
+        runJsAwait("""
+            (async function() {
+              const native = await window.SwarSadhikaNativeAudioBridgeReady;
+              if (!native) throw new Error('PACKAGED_NATIVE_BRIDGE_NOT_READY');
+              let capabilities = null;
+              for (let attempt = 0; attempt < 90; attempt++) {
+                capabilities = await native.getCapabilities();
+                if (capabilities.nativeTtsReady && capabilities.pcmFileOutput) return true;
+                await new Promise(resolve => setTimeout(resolve, 500));
+              }
+              throw new Error('NATIVE_TTS_READINESS_TIMEOUT: ' + JSON.stringify(capabilities));
+            })()
+        """.trimIndent())
+    }
+
     private fun installedOfflineEnglishVoice(): String {
+        awaitNativeTtsReady()
         val result = AtomicReference<String?>()
         scenario.onActivity { activity ->
             val field = MainActivity::class.java.getDeclaredField("nativeAudioBridge")
@@ -64,14 +81,8 @@ class PcmSpeechToSingingRuntimeInstrumentedTest {
     fun packagedBridgeDynamicallyImportsPackagedDspModule() {
         val result = runJsAwait("""
             (async function() {
-              const bridgeModule = await import('./assets/js/native/native-audio-bridge.js');
-              if (typeof bridgeModule.mountNativeAudioBridge !== 'function') throw new Error('PACKAGED_BRIDGE_EXPORT_MISSING');
-              const native = bridgeModule.mountNativeAudioBridge({
-                window: window,
-                document: document,
-                nativeHost: window.SwarSadhikaAndroid,
-                expectedOrigin: location.origin
-              });
+              const native = await window.SwarSadhikaNativeAudioBridgeReady;
+              if (!native) throw new Error('PACKAGED_NATIVE_BRIDGE_NOT_READY');
               const engine = await native.createSingingEngine();
               const report = { bridge: 'loaded', dsp: 'loaded', version: engine.version };
               engine.close(); native.close();
@@ -88,12 +99,8 @@ class PcmSpeechToSingingRuntimeInstrumentedTest {
         val voiceLiteral = JSONObject.quote(voice)
         val result = runJsAwait("""
             (async function() {
-              const bridgeModule = await import('./assets/js/native/native-audio-bridge.js');
-              const native = bridgeModule.mountNativeAudioBridge({
-                window: window, document: document,
-                nativeHost: window.SwarSadhikaAndroid,
-                expectedOrigin: location.origin
-              });
+              const native = await window.SwarSadhikaNativeAudioBridgeReady;
+              if (!native) throw new Error('PACKAGED_NATIVE_BRIDGE_NOT_READY');
               const capabilities = await native.getCapabilities();
               if (!capabilities.nativeTtsReady || !capabilities.pcmFileOutput) throw new Error('NATIVE_TTS_NOT_READY');
               const sourceText = 'ॐ नमः शिवाय';
@@ -140,12 +147,8 @@ class PcmSpeechToSingingRuntimeInstrumentedTest {
         val voiceLiteral = JSONObject.quote(voice)
         val result = runJsAwait("""
             (async function() {
-              const bridgeModule = await import('./assets/js/native/native-audio-bridge.js');
-              const native = bridgeModule.mountNativeAudioBridge({
-                window: window, document: document,
-                nativeHost: window.SwarSadhikaAndroid,
-                expectedOrigin: location.origin
-              });
+              const native = await window.SwarSadhikaNativeAudioBridgeReady;
+              if (!native) throw new Error('PACKAGED_NATIVE_BRIDGE_NOT_READY');
               const engine = await native.createSingingEngine();
               const output = await engine.synthesizeAndSing(
                 { text: 'ॐ नमः शिवाय', voiceName: $voiceLiteral },
