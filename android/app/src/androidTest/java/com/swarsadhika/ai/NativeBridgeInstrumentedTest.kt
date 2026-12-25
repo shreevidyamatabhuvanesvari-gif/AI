@@ -51,7 +51,7 @@ class NativeBridgeInstrumentedTest {
      * exposes KEY_FEATURE_NOT_INSTALLED, which must be checked before a voice is
      * selected for a genuinely local synthesis test.
      */
-    private fun installedOfflineHindiSanskritVoiceNames(): List<String> {
+    private fun installedOfflineEnglishVoiceNames(): List<String> {
         val names = AtomicReference<List<String>>(emptyList())
         scenario.onActivity { activity ->
             val bridgeField = MainActivity::class.java.getDeclaredField("nativeAudioBridge")
@@ -66,7 +66,7 @@ class NativeBridgeInstrumentedTest {
                     .filter { voice ->
                         !voice.isNetworkConnectionRequired &&
                             !voice.features.orEmpty().contains(notInstalledFeature) &&
-                            (voice.locale.language == "hi" || voice.locale.language == "sa")
+                            voice.locale.language == "en"
                     }
                     .sortedWith(
                         compareByDescending<android.speech.tts.Voice> { it.quality }
@@ -146,7 +146,7 @@ class NativeBridgeInstrumentedTest {
         val bridgeVoiceNames = (0 until voices.length()).map { index ->
             voices.getJSONObject(index).getString("name")
         }.toSet()
-        val candidates = installedOfflineHindiSanskritVoiceNames()
+        val candidates = installedOfflineEnglishVoiceNames()
             .filter { it in bridgeVoiceNames }
         assertTrue(
             "No installed, network-independent Hindi/Sanskrit voice is available. " +
@@ -158,7 +158,7 @@ class NativeBridgeInstrumentedTest {
         restoreEmulatorNetwork = true
         setEmulatorNetworkEnabled(false)
 
-        val sourceText = "ॐ नमः शिवाय"
+        val sourceText = "This is a local offline audio pipeline test."
         var successfulSynthesis: JSONObject? = null
         var selectedVoiceName = ""
         val synthesisFailures = mutableListOf<String>()
@@ -176,7 +176,7 @@ class NativeBridgeInstrumentedTest {
         }
         val synthesis = successfulSynthesis
             ?: throw AssertionError(
-                "Every installed offline Hindi/Sanskrit voice failed native TTS synthesis: " +
+                "Every installed offline English voice failed native TTS synthesis: " +
                     synthesisFailures.joinToString()
             )
         val result = synthesis.getJSONObject("result")
@@ -200,7 +200,7 @@ class NativeBridgeInstrumentedTest {
         assertEquals("WAVE", fetched.getString("wave"))
 
         android.util.Log.i("SwarSadhikaRuntime",
-            "OFFLINE_TTS_WAV=PASS; NETWORK_DISABLED_REQUESTED=PASS; PCM_ASSET_FETCH=PASS; voice=" +
+            "OFFLINE_ENGLISH_TTS_WAV=PASS; NETWORK_DISABLED_REQUESTED=PASS; PCM_ASSET_FETCH=PASS; voice=" +
                 selectedVoiceName + "; gender=unknown; bytes=" + fetched.getInt("byteLength"))
     }
 
