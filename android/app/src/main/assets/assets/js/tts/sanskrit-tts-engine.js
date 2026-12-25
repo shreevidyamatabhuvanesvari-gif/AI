@@ -5431,6 +5431,25 @@ export async function mountIndexTts(options = {}) {
   if (!doc || !win) throw new TypeError("Index TTS को Browser document और window आवश्यक हैं।");
   if (indexMounts.has(doc)) return indexMounts.get(doc).publicApi;
 
+  // Android packaged copy only: route the app's existing Index controls through
+  // Native Offline TTS -> PCM Bridge -> DSP -> WAV Playback. The immutable root
+  // Chrome/browser copy does not contain this branch.
+  const nativeBridgeReady = win.SwarSadhikaNativeAudioBridgeReady;
+  if (nativeBridgeReady && typeof nativeBridgeReady.then === "function") {
+    const adapterModule = await import("./android-speech-to-singing-adapter.js");
+    if (!adapterModule || typeof adapterModule.mountAndroidSpeechToSingingIndex !== "function") {
+      throw new Error("Android Speech-to-Singing Adapter उपलब्ध नहीं है।");
+    }
+    const adapter = await adapterModule.mountAndroidSpeechToSingingIndex({
+      document: doc,
+      window: win,
+      runSelfTests: runSanskritTtsSelfTests,
+      bundle: SanskritTtsBundle
+    });
+    indexMounts.set(doc, { publicApi: adapter });
+    return adapter;
+  }
+
   const byId = id => doc.getElementById(id);
   const ui = {
     input: byId("tts-text"),
