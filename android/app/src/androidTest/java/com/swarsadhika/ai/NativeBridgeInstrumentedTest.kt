@@ -163,23 +163,34 @@ class NativeBridgeInstrumentedTest {
     }
 
     private fun setEmulatorAirplaneMode(enabled: Boolean) {
-        val command = if (enabled) {
-            "settings put global airplane_mode_on 1; " +
-                "am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true; " +
-                "svc wifi disable; svc data disable; settings get global airplane_mode_on"
-        } else {
-            "settings put global airplane_mode_on 0; " +
-                "am broadcast -a android.intent.action.AIRPLANE_MODE --ez state false; " +
-                "svc wifi enable; svc data enable; settings get global airplane_mode_on"
-        }
-        val output = executeShellCommand(command).trim()
         val expected = if (enabled) "1" else "0"
-        assertEquals(
-            "Could not change emulator airplane mode. Shell output: " + output,
-            expected,
-            output.lines().lastOrNull()?.trim()
+        val state = if (enabled) "true" else "false"
+        val wifiCommand = if (enabled) "disable" else "enable"
+        val dataCommand = if (enabled) "disable" else "enable"
+
+        // Keep each shell operation separate: UiAutomation can return an empty
+        // stdout stream for a compound command even when its individual commands run.
+        executeShellCommand("settings put global airplane_mode_on " + expected)
+        executeShellCommand(
+            "am broadcast -a android.intent.action.AIRPLANE_MODE --ez state " + state
         )
-        Thread.sleep(1000)
+        executeShellCommand("svc wifi " + wifiCommand)
+        executeShellCommand("svc data " + dataCommand)
+
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        var observed = ""
+        while (System.nanoTime() < deadline) {
+            observed = executeShellCommand("settings get global airplane_mode_on").trim()
+            if (observed == expected) {
+                Thread.sleep(1000)
+                return
+            }
+            Thread.sleep(250)
+        }
+        throw AssertionError(
+            "Could not change emulator airplane mode. Expected " + expected +
+                ", observed shell output: " + observed
+        )
     }
 
     private fun waitForMainPage() {
