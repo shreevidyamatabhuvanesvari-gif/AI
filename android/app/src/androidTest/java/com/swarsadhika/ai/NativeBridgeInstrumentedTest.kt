@@ -120,9 +120,9 @@ class NativeBridgeInstrumentedTest {
         try {
             setEmulatorAirplaneMode(true)
             assertEquals(
+                "Airplane mode must be active before Native TTS starts.",
                 "1",
-                executeShellCommand("settings get global airplane_mode_on").trim(),
-                "Airplane mode must be active before Native TTS starts."
+                executeShellCommand("settings get global airplane_mode_on").trim()
             )
 
             val synthesis = awaitBridgeSuccess("tts.synthesize", payload, 90000)
