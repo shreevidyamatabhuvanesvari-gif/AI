@@ -251,3 +251,45 @@ The audit found **5 definitely missing functional/package/test files plus 1 cond
 - Item 4 is conditional and must not be counted as definitely required.
 - Existing files that must not be recreated: Kotlin NativeAudioBridge, Root JS NativeAudioBridge, Android packaged entry `android/app/src/main/assets/index.html`, and Android Instrumented Test source.
 - Do not start the next functional file until the active file's audit, tests, risk closure, commit and post-commit verification are complete.
+
+
+## LOCK 25 Runtime Evidence Audit — 25 December 2026
+
+### Verified GitHub Actions Emulator Run
+
+- **Workflow:** `.github/workflows/native-bridge-runtime-validation.yml`
+- **Run:** #17 — [GitHub Actions Run 51672630562](https://github.com/shreevidyamatabhuvanesvari-gif/AI/actions/runs/51672630562)
+- **Run conclusion:** SUCCESS; job `MainActivity, WebMessage, Offline TTS and PCM runtime` completed.
+- **Run head:** `main` at `0a16c9889b467293dcb53ad75146f2de70a2de8f`.
+- **Runtime device:** GitHub-hosted Android Emulator `emulator-5554`; this is emulator evidence, not a physical handset test.
+- **Instrumented report:** 3 tests, 0 failures, 0 errors, 0 skipped; duration 23.452 seconds; XML timestamp 2026-12-24T21:50:59.
+- **Artifact:** `native-bridge-emulator-runtime-reports`, ID `17803641760`, SHA-256 `898a6dae920193b7acd8a94def06844f6f2d6358bcd560bfc7627d4dcce4fc16`; expires 2027-01-07T21:51:03Z.
+- **Temporary test configuration:** workflow added AndroidX instrumentation runner/dependencies only in the ephemeral CI workspace; committed `android/app/build.gradle.kts` was not changed.
+
+### Test Results — Partial PASS
+
+1. `mainActivityLoadsTrustedPackagedPageAndInjectedBridge` — PASS. Packaged MainActivity opened the trusted WebView URL and exposed `window.SwarSadhikaAndroid`.
+2. `trustedMainFrameWebMessageRoundTripAndOfflineVoiceCatalog` — PASS. Trusted-frame WebMessage request/response, capability snapshot and voice catalogue succeeded; 255 voices were reported and each returned catalogue entry declared `networkRequired=false`.
+3. `offlineTtsProducesFetchablePcmWavThroughWebViewAssetLoader` — PASS for Native TTS WAV generation and local PCM resource retrieval. Runtime log: `NATIVE_TTS_WAV=PASS; PCM_ASSET_FETCH=PASS; voice=ar-language; gender=unknown; bytes=151100`.
+
+Additional runtime log: `WEBMESSAGE_ROUND_TRIP=PASS; OFFLINE_VOICE_CATALOG=PASS; TTS_READY_CAPABILITIES=PASS; voiceCount=255`.
+
+### Material Limitations / Gate Still Pending
+
+- The TTS test selects `voices[0]` without checking Hindi/Sanskrit locale. The actual tested voice was `ar-language` (Android log locale `ara-`), not a verified Hindi/Sanskrit voice. The source Sanskrit string was submitted and WAV/PCM generated, but Sanskrit pronunciation is not established.
+- Gender is explicitly `unknown`; no female-voice inference or listening evidence exists.
+- Emulator logcat shows Google TTS downloading the `ar-xa` voice pack during this run. The test checks the catalogue's `networkRequired=false` property, but it does not run the synthesis with networking disabled/airplane mode. A no-network execution proof remains PENDING.
+- The packaged APK's asset loading repeatedly logs `FileNotFoundException: assets/js/native/native-audio-bridge.js`. The APK lacks the P3 packaged JavaScript Bridge asset. Consequently the app's JavaScript wrapper `mountNativeAudioBridge` was not verified by this test; the instrumented tests call the injected Kotlin `window.SwarSadhikaAndroid` WebMessage object directly.
+- No Singing DSP invocation, processed PCM playback, female-voice quality check, Sanskrit pronunciation listening check, or A Cappella output is covered by this run.
+- Physical Android handset File Picker, Fullscreen and Back-navigation checks remain PENDING.
+
+### Current LOCK 25 Decision
+
+**Status: PARTIAL PASS — NOT COMPLETE.** The emulator establishes Android MainActivity launch, native WebMessage round-trip, a non-empty offline-flagged voice catalogue, Native TTS WAV creation and PCM resource fetch for the tested Arabic voice. It does not establish the required Hindi/Sanskrit offline voice behavior or JavaScript Bridge module activation in the packaged app. Do not mark LOCK 25 complete and do not treat Singing/DSP as active in the App.
+
+### Next Required Evidence
+
+- Verify the presence and actual behavior of an offline Hindi/Sanskrit voice; require a locale-appropriate test rather than selecting the first arbitrary voice.
+- Run the relevant synthesis/PCM fetch with network access disabled to prove offline operation.
+- Resolve the missing packaged JS Bridge asset through the locked P3 packaging sequence and prove `mountNativeAudioBridge` actually becomes ready in the packaged WebView.
+- Preserve emulator logs/results and separately complete the physical handset checks. No Singing Engine activation or A Cappella completion claim until its own end-to-end processing and playback evidence passes.
