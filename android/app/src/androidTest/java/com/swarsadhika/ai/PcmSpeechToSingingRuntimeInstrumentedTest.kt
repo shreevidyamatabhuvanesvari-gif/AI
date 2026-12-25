@@ -1,6 +1,7 @@
 package com.swarsadhika.ai
 
 import android.speech.tts.TextToSpeech
+import android.view.MotionEvent
 import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -145,7 +146,7 @@ class PcmSpeechToSingingRuntimeInstrumentedTest {
     fun processedWavLoadsAndStartsInAndroidWebViewAudioPlayer() {
         val voice = installedOfflineEnglishVoice()
         val voiceLiteral = JSONObject.quote(voice)
-        val result = runJsAwait("""
+        val prepared = runJsAwait("""
             (async function() {
               const native = await window.SwarSadhikaNativeAudioBridgeReady;
               if (!native) throw new Error('PACKAGED_NATIVE_BRIDGE_NOT_READY');
@@ -156,21 +157,70 @@ class PcmSpeechToSingingRuntimeInstrumentedTest {
               );
               const player = engine.createPlaybackController();
               const metadata = player.load(output);
-              await player.play();
-              const report = {
-                playerState: player.state,
-                frames: metadata.frames,
-                durationSeconds: metadata.durationSeconds,
-                sampleRate: metadata.sampleRate
-              };
-              player.pause(); player.close(); engine.close(); native.close();
-              return report;
+              window.__pcmSingingPlayback = { engine: engine, native: native, player: player };
+              const button = document.createElement('button');
+              button.id = 'pcm-singing-user-play';
+              button.textContent = 'Play processed WAV';
+              Object.assign(button.style, {
+                position: 'fixed', zIndex: '2147483647', left: '24px', top: '24px',
+                width: '260px', height: '88px', fontSize: '22px', color: '#fff',
+                background: '#135d40', border: '0', borderRadius: '12px'
+              });
+              button.addEventListener('click', function() {
+                const state = window.__pcmSingingPlayback;
+                state.playPromise = state.player.play().then(function() {
+                  state.playResult = { ok: true, state: state.player.state };
+                }).catch(function(error) {
+                  state.playResult = { ok: false, message: String(error && error.stack || error) };
+                });
+              }, { once: true });
+              document.body.appendChild(button);
+              return { ready: true, frames: metadata.frames,
+                durationSeconds: metadata.durationSeconds, sampleRate: metadata.sampleRate };
             })()
         """.trimIndent())
-        assertEquals("playing", result.getString("playerState"))
-        assertTrue(result.getInt("frames") > 0)
-        assertTrue(result.getDouble("durationSeconds") > 0.0)
-        android.util.Log.i("SwarSadhikaRuntime", "PROCESSED_WAV_PLAYBACK=PASS; frames=" + result.getInt("frames"))
+        assertTrue(prepared.getInt("frames") > 0)
+        assertTrue(prepared.getDouble("durationSeconds") > 0.0)
+
+        val rect = JSONObject(evaluateString("""
+            (function() {
+              const r = document.getElementById('pcm-singing-user-play').getBoundingClientRect();
+              return JSON.stringify({x:r.left+r.width/2,y:r.top+r.height/2});
+            })()
+        """.trimIndent()))
+        val x = rect.getDouble("x").toFloat()
+        val y = rect.getDouble("y").toFloat()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val downTime = android.os.SystemClock.uptimeMillis()
+            val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0)
+            val up = MotionEvent.obtain(downTime, downTime + 90, MotionEvent.ACTION_UP, x, y, 0)
+            try {
+                webView.dispatchTouchEvent(down)
+                webView.dispatchTouchEvent(up)
+            } finally {
+                down.recycle()
+                up.recycle()
+            }
+        }
+        val playResult = JSONObject(awaitJavaScriptString(
+            "window.__pcmSingingPlayback && window.__pcmSingingPlayback.playResult ? JSON.stringify(window.__pcmSingingPlayback.playResult) : ''",
+            15000
+        ))
+        assertTrue("Actual WebView user-gesture playback failed: " + playResult.optString("message"),
+            playResult.getBoolean("ok"))
+        assertEquals("playing", playResult.getString("state"))
+        android.util.Log.i("SwarSadhikaRuntime", "PROCESSED_WAV_PLAYBACK=PASS; trustedTouch=PASS; frames=" + prepared.getInt("frames"))
+
+        evaluateString("""
+            (function() {
+              const s = window.__pcmSingingPlayback;
+              if (s) { s.player.pause(); s.player.close(); s.engine.close(); s.native.close(); }
+              const b = document.getElementById('pcm-singing-user-play');
+              if (b) b.remove();
+              return 'CLEANED';
+            })()
+        """.trimIndent())
     }
 
     private fun runJsAwait(expression: String): JSONObject {
