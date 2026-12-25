@@ -46,7 +46,7 @@ class PcmSpeechToSingingRuntimeInstrumentedTest {
               let capabilities = null;
               for (let attempt = 0; attempt < 90; attempt++) {
                 capabilities = await native.getCapabilities();
-                if (capabilities.nativeTtsReady && capabilities.pcmFileOutput) return true;
+                if (capabilities.nativeTtsReady && capabilities.pcmFileOutput) return { ready: true, capabilities: capabilities };
                 await new Promise(resolve => setTimeout(resolve, 500));
               }
               throw new Error('NATIVE_TTS_READINESS_TIMEOUT: ' + JSON.stringify(capabilities));
