@@ -203,10 +203,11 @@ class PcmSpeechToSingingRuntimeInstrumentedTest {
                 up.recycle()
             }
         }
-        val playResult = JSONObject(awaitJavaScriptString(
-            "window.__pcmSingingPlayback && window.__pcmSingingPlayback.playResult ? JSON.stringify(window.__pcmSingingPlayback.playResult) : ''",
-            15000
-        ))
+        val playResultExpression =
+            "window.__pcmSingingPlayback && window.__pcmSingingPlayback.playResult " +
+                "? JSON.stringify(window.__pcmSingingPlayback.playResult) : ''"
+        awaitJs("window.__pcmSingingPlayback && !!window.__pcmSingingPlayback.playResult")
+        val playResult = JSONObject(evaluateString(playResultExpression))
         assertTrue("Actual WebView user-gesture playback failed: " + playResult.optString("message"),
             playResult.getBoolean("ok"))
         assertEquals("playing", playResult.getString("state"))
