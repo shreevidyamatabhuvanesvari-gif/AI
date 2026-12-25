@@ -1,6 +1,7 @@
 package com.swarsadhika.ai
 
 import android.webkit.WebView
+import android.speech.tts.TextToSpeech
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -23,6 +24,7 @@ import java.util.concurrent.atomic.AtomicReference
 class NativeBridgeInstrumentedTest {
     private lateinit var scenario: ActivityScenario<MainActivity>
     private lateinit var webView: WebView
+    private var restoreEmulatorNetwork = false
 
     @Before
     fun launchMainApp() {
@@ -37,7 +39,54 @@ class NativeBridgeInstrumentedTest {
 
     @After
     fun closeMainApp() {
+        if (restoreEmulatorNetwork) {
+            setEmulatorNetworkEnabled(true)
+            restoreEmulatorNetwork = false
+        }
         if (::scenario.isInitialized) scenario.close()
+    }
+
+    /**
+     * The public bridge catalogue only marks network-required voices. Android also
+     * exposes KEY_FEATURE_NOT_INSTALLED, which must be checked before a voice is
+     * selected for a genuinely local synthesis test.
+     */
+    private fun installedOfflineEnglishVoiceNames(): List<String> {
+        val names = AtomicReference<List<String>>(emptyList())
+        scenario.onActivity { activity ->
+            val bridgeField = MainActivity::class.java.getDeclaredField("nativeAudioBridge")
+            bridgeField.isAccessible = true
+            val bridge = bridgeField.get(activity)
+            val ttsField = NativeAudioBridge::class.java.getDeclaredField("textToSpeech")
+            ttsField.isAccessible = true
+            val textToSpeech = ttsField.get(bridge) as TextToSpeech
+            val notInstalledFeature = TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED
+            names.set(
+                textToSpeech.voices.orEmpty()
+                    .filter { voice ->
+                        !voice.isNetworkConnectionRequired &&
+                            !voice.features.orEmpty().contains(notInstalledFeature) &&
+                            voice.locale.language == "en"
+                    }
+                    .sortedWith(
+                        compareByDescending<android.speech.tts.Voice> { it.quality }
+                            .thenBy { it.latency }
+                    )
+                    .map { it.name }
+            )
+        }
+        return names.get()
+    }
+
+    private fun setEmulatorNetworkEnabled(enabled: Boolean) {
+        val command = if (enabled) {
+            "svc wifi enable; svc data enable"
+        } else {
+            "svc wifi disable; svc data disable"
+        }
+        InstrumentationRegistry.getInstrumentation().uiAutomation
+            .executeShellCommand(command).close()
+        Thread.sleep(1500)
     }
 
     @Test
@@ -94,10 +143,42 @@ class NativeBridgeInstrumentedTest {
             voices.length() > 0
         )
 
-        val voiceName = voices.getJSONObject(0).getString("name")
-        val sourceText = "ॐ नमः शिवाय"
-        val payload = JSONObject().put("text", sourceText).put("voiceName", voiceName)
-        val synthesis = awaitBridgeSuccess("tts.synthesize", payload, 90000)
+        val bridgeVoiceNames = (0 until voices.length()).map { index ->
+            voices.getJSONObject(index).getString("name")
+        }.toSet()
+        val candidates = installedOfflineEnglishVoiceNames()
+            .filter { it in bridgeVoiceNames }
+        assertTrue(
+            "No installed, network-independent Hindi/Sanskrit voice is available. " +
+                "The catalogue alone is not proof that voice data is installed.",
+            candidates.isNotEmpty()
+        )
+
+        // Exercise local synthesis with Wi-Fi/mobile data disabled; @After restores it.
+        restoreEmulatorNetwork = true
+        setEmulatorNetworkEnabled(false)
+
+        val sourceText = "This is a local offline audio pipeline test."
+        var successfulSynthesis: JSONObject? = null
+        var selectedVoiceName = ""
+        val synthesisFailures = mutableListOf<String>()
+        for (voiceName in candidates) {
+            val payload = JSONObject().put("text", sourceText).put("voiceName", voiceName)
+            val response = sendBridgeRequest("tts.synthesize", payload, 90000)
+            if (response.optBoolean("ok")) {
+                successfulSynthesis = response
+                selectedVoiceName = voiceName
+                break
+            }
+            val error = response.optJSONObject("error")
+            val code = error?.optString("code") ?: "UNKNOWN"
+            synthesisFailures += voiceName + ":" + code
+        }
+        val synthesis = successfulSynthesis
+            ?: throw AssertionError(
+                "Every installed offline English voice failed native TTS synthesis: " +
+                    synthesisFailures.joinToString()
+            )
         val result = synthesis.getJSONObject("result")
 
         assertTrue(result.getBoolean("sourceTextPreserved"))
@@ -119,8 +200,8 @@ class NativeBridgeInstrumentedTest {
         assertEquals("WAVE", fetched.getString("wave"))
 
         android.util.Log.i("SwarSadhikaRuntime",
-            "NATIVE_TTS_WAV=PASS; PCM_ASSET_FETCH=PASS; voice=" + voiceName +
-                "; gender=unknown; bytes=" + fetched.getInt("byteLength"))
+            "OFFLINE_ENGLISH_TTS_WAV=PASS; NETWORK_DISABLED_REQUESTED=PASS; PCM_ASSET_FETCH=PASS; voice=" +
+                selectedVoiceName + "; gender=unknown; bytes=" + fetched.getInt("byteLength"))
     }
 
     private fun waitForMainPage() {
