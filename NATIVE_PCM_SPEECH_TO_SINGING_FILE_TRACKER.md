@@ -216,3 +216,38 @@ Locked inventory का मूल क्रम सुरक्षित रह�
 - **अपरिवर्तनीयता सीमा:** इस परिशिष्ट के जोड़ने से पहले Tracker में मौजूद किसी भी पंक्ति, Status, Path, SHA, Hash, URL, Test Result या तकनीकी विवरण को हटाया, प्रतिस्थापित या पुनर्लेखित नहीं किया जाएगा। केवल इस नए परिशिष्ट को अंत में जोड़ा जाएगा।
 - **सुरक्षा सीमा:** इस रिकॉर्ड में कोई Private Signing Key, Password, Token, Recovery Code या अन्य Authentication Secret शामिल नहीं किया जाएगा। केवल पहले से उपलब्ध तकनीकी Identifier/Fingerprint दर्ज हैं।
 - **सम्बद्ध Change:** PR #21 ने केवल Official Master Lock V2.0 जोड़ा था और पहले ही Merge हो चुका है। यह Tracker परिशिष्ट उसके बाद का अलग Governance/Tracking Commit है; इसे PR #21 के भीतर retroactively जोड़ा हुआ न माना जाए।
+
+
+## DSP Engine Audit Lock — 25 December 2026
+
+- **Audit Lock:** `NATIVE_PCM_SPEECH_TO_SINGING_DSP_ENGINE_AUDIT_LOCK.md`
+- **Audit result:** PR #24 is NOT ACCEPTED AS-IS. Do not merge the existing 359-line implementation without a corrected source and the required evidence.
+- **Audited Main base:** `7e81ddb1c6c5b015109f4dee262f657fc1a32da9`
+- **Audited PR #24 head:** `3523db8cfdab4b53bc152ad4fc84e45342a0f6b8`
+- **Current PR #24 status at audit:** Open; one added file; compare against PR #23 merge base is diverged (one commit ahead and one behind). Rebase/rebuild from current Main before proposing any replacement.
+- **Confirmed current Main correction:** `assets/js/native/native-audio-bridge.js` already exists in Main after PR #23. Do not create a duplicate Root Bridge. Its Android packaged copy `android/app/src/main/assets/assets/js/native/native-audio-bridge.js` is absent.
+- **Existing Android Instrumented Test:** `android/app/src/androidTest/java/com/swarsadhika/ai/NativeBridgeInstrumentedTest.kt` already exists. It is not a missing file. Its offline TTS test uses `assumeTrue`; if no offline voice exists, that test is skipped/PENDING, never PASS.
+- **Android test execution blocker:** Current `android/app/build.gradle.kts` declares only `androidx.webkit:webkit:1.15.0`; no AndroidX test runner/JUnit dependencies are declared. That protected existing file cannot be updated without separate explicit approval. The current Native Android Validation workflow performs Gradle configuration checks, not `connectedAndroidTest`. Existing test source therefore does not prove that emulator instrumentation tests were compiled or executed.
+- **LOCK 25:** Kotlin NativeAudioBridge has been merged and Main source exists, but required real APK/WebView launch, trusted WebMessage round-trip, local TTS WAV generation/PCM fetch, and three meaningful runtime tests must be evidenced before the Root JS Bridge may be treated as activated and its Android packaged copy added. No assumption/skip counts as a PASS.
+- **Current Main App UI integration:** Root `index.html` has no explicit Singing/DSP/Native Bridge integration references in the audited source snapshot. Root `index.html` is protected. The exact Main App integration route must be established through an allowed dependency/loader path; do not add unreferenced dead code.
+
+### Remaining locked inventory (not counting files already present)
+
+The audit found **5 definitely missing functional/package/test files plus 1 conditional Android resource file**. This is the remaining locked inventory at the audit snapshot, not a claim that no further UI/controller integration file will ever be needed.
+
+1. `assets/js/native/pcm-speech-to-singing-engine.js` — **ADD**. Next DSP implementation candidate after the file-specific source audit and three pre-commit test groups. Do not merge PR #24 as-is; implement/review against current Main. This file must provide a real pitch/time/formant pipeline and preserve duration and source text as required.
+2. `tests/native-audio-pipeline.test.mjs` — **ADD**. Permanent JS module, PCM/WAV validation, DSP boundary, cancellation and integration-contract tests. Its actual invocation must be wired into an existing allowed test path; test file presence alone is not completion.
+3. `android/app/src/test/java/com/swarsadhika/ai/NativeAudioBridgeUnitTest.kt` — **ADD, conditional on test-runner feasibility**. First prove how this compiles/runs with the currently locked Gradle configuration. If a dependency or protected build-file change is required, stop and request a separate exact approval; do not silently modify Gradle files.
+4. `android/app/src/main/res/values/app-values.xml` — **CONDITIONAL ADD**. Audit real resource references first. Add only if a required app resource is actually referenced; otherwise do not add dead resource inventory.
+5. `android/app/src/main/assets/assets/js/native/native-audio-bridge.js` — **ADD, LOCK 25 BLOCKED**. Byte-equivalent copy of the already existing Root Bridge. Do not add until the real Android runtime evidence gate and packaged-entry integration dependency are satisfied.
+6. `android/app/src/main/assets/assets/js/native/pcm-speech-to-singing-engine.js` — **ADD**. Byte-equivalent copy of the accepted Root DSP module, only after item 1 has passed its acceptance gate.
+
+### Execution order and stop conditions
+
+- First active candidate after this Governance Lock is merged: item 1, Root DSP Engine, ADD. PR #24 is reference/audit evidence only and is not accepted code.
+- Then item 2, permanent JS test file, ADD; then item 3 only if test-runner feasibility is proven. Each file requires its own audit, at least three separate meaningful tests, one-file commit and post-commit verification.
+- LOCK 25 remains a hard independent gate. Item 5 cannot be brought forward merely because it appears earlier in the runtime dependency chain. It remains blocked until the Android runtime evidence is available.
+- Item 6 cannot be added before item 1 is accepted and Root/packaged byte parity is testable.
+- Item 4 is conditional and must not be counted as definitely required.
+- Existing files that must not be recreated: Kotlin NativeAudioBridge, Root JS NativeAudioBridge, Android packaged entry `android/app/src/main/assets/index.html`, and Android Instrumented Test source.
+- Do not start the next functional file until the active file's audit, tests, risk closure, commit and post-commit verification are complete.
