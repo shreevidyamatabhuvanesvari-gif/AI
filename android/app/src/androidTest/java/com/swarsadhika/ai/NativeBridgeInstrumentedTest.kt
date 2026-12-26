@@ -1,7 +1,9 @@
 package com.swarsadhika.ai
 
-import android.webkit.WebView
+import android.os.ParcelFileDescriptor
+import android.content.Intent
 import android.speech.tts.TextToSpeech
+import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -11,7 +13,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,7 +25,6 @@ import java.util.concurrent.atomic.AtomicReference
 class NativeBridgeInstrumentedTest {
     private lateinit var scenario: ActivityScenario<MainActivity>
     private lateinit var webView: WebView
-    private var restoreEmulatorNetwork = false
 
     @Before
     fun launchMainApp() {
@@ -39,20 +39,15 @@ class NativeBridgeInstrumentedTest {
 
     @After
     fun closeMainApp() {
-        if (restoreEmulatorNetwork) {
-            setEmulatorNetworkEnabled(true)
-            restoreEmulatorNetwork = false
-        }
         if (::scenario.isInitialized) scenario.close()
     }
 
     /**
-     * The public bridge catalogue only marks network-required voices. Android also
-     * exposes KEY_FEATURE_NOT_INSTALLED, which must be checked before a voice is
-     * selected for a genuinely local synthesis test.
+     * Android's public voice catalogue can include voices whose data is not installed.
+     * Require both non-network voice metadata and absence of KEY_FEATURE_NOT_INSTALLED.
      */
-    private fun installedOfflineEnglishVoiceNames(): List<String> {
-        val names = AtomicReference<List<String>>(emptyList())
+    private fun installedOfflineHindiSanskritVoices(): Map<String, String> {
+        val voices = AtomicReference<Map<String, String>>(emptyMap())
         scenario.onActivity { activity ->
             val bridgeField = MainActivity::class.java.getDeclaredField("nativeAudioBridge")
             bridgeField.isAccessible = true
@@ -61,32 +56,47 @@ class NativeBridgeInstrumentedTest {
             ttsField.isAccessible = true
             val textToSpeech = ttsField.get(bridge) as TextToSpeech
             val notInstalledFeature = TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED
-            names.set(
+            voices.set(
                 textToSpeech.voices.orEmpty()
                     .filter { voice ->
                         !voice.isNetworkConnectionRequired &&
                             !voice.features.orEmpty().contains(notInstalledFeature) &&
-                            voice.locale.language == "en"
+                            voice.locale.language.matches(Regex("^(hi|sa)$", RegexOption.IGNORE_CASE))
                     }
                     .sortedWith(
                         compareByDescending<android.speech.tts.Voice> { it.quality }
                             .thenBy { it.latency }
+                            .thenBy { it.name }
                     )
-                    .map { it.name }
+                    .associate { it.name to it.locale.toLanguageTag() }
             )
         }
-        return names.get()
+        return voices.get()
     }
 
-    private fun setEmulatorNetworkEnabled(enabled: Boolean) {
-        val command = if (enabled) {
-            "svc wifi enable; svc data enable"
-        } else {
-            "svc wifi disable; svc data disable"
+    private fun launchTtsDataInstallerForEvidence() {
+        val intent = Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).apply {
+            putStringArrayListExtra(
+                TextToSpeech.Engine.EXTRA_CHECK_VOICE_DATA_FOR,
+                arrayListOf("hin-IND", "san-IND")
+            )
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        InstrumentationRegistry.getInstrumentation().uiAutomation
-            .executeShellCommand(command).close()
-        Thread.sleep(1500)
+        try {
+            InstrumentationRegistry.getInstrumentation().context.startActivity(intent)
+            Thread.sleep(2500)
+            val dumpCommand = "uiautomator dump /sdcard/swar-tts-installer.xml >/dev/null 2>&1; cat /sdcard/swar-tts-installer.xml"
+            val hierarchy = executeShellCommand(dumpCommand)
+            android.util.Log.i(
+                "SwarSadhikaRuntime",
+                "TTS_DATA_INSTALLER_UI=" + hierarchy.take(12000)
+            )
+        } catch (error: Exception) {
+            android.util.Log.w("SwarSadhikaRuntime", "TTS_DATA_INSTALLER_UNAVAILABLE=" + error.message)
+        } finally {
+            executeShellCommand("input keyevent 4")
+            Thread.sleep(1000)
+        }
     }
 
     @Test
@@ -129,79 +139,126 @@ class NativeBridgeInstrumentedTest {
         assertEquals(voices.length() > 0, readyCapabilities.getBoolean("offlineSynthesis"))
         assertTrue(readyCapabilities.getBoolean("pcmFileOutput"))
 
+        val hindiSanskritLanguages = (0 until voices.length()).map {
+            voices.getJSONObject(it).optString("language")
+        }.filter { it.matches(Regex("^(hi|sa)([-_].*)?$", RegexOption.IGNORE_CASE)) }
         android.util.Log.i("SwarSadhikaRuntime",
             "WEBMESSAGE_ROUND_TRIP=PASS; OFFLINE_VOICE_CATALOG=PASS; " +
-                "TTS_READY_CAPABILITIES=PASS; voiceCount=" + voices.length())
+                "TTS_READY_CAPABILITIES=PASS; voiceCount=" + voices.length() +
+                "; hindiSanskritOfflineLanguages=" + hindiSanskritLanguages)
     }
 
     @Test
     fun offlineTtsProducesFetchablePcmWavThroughWebViewAssetLoader() {
         val catalog = awaitBridgeSuccess("tts.listVoices", null, 30000)
         val voices = catalog.getJSONObject("result").getJSONArray("voices")
-        assumeTrue(
-            "RUNTIME_GATE_PENDING: emulator has no installed offline TTS voice; no gender is inferred.",
-            voices.length() > 0
-        )
-
-        val bridgeVoiceNames = (0 until voices.length()).map { index ->
-            voices.getJSONObject(index).getString("name")
-        }.toSet()
-        val candidates = installedOfflineEnglishVoiceNames()
-            .filter { it in bridgeVoiceNames }
-        assertTrue(
-            "No installed, network-independent Hindi/Sanskrit voice is available. " +
-                "The catalogue alone is not proof that voice data is installed.",
-            candidates.isNotEmpty()
-        )
-
-        // Exercise local synthesis with Wi-Fi/mobile data disabled; @After restores it.
-        restoreEmulatorNetwork = true
-        setEmulatorNetworkEnabled(false)
-
-        val sourceText = "This is a local offline audio pipeline test."
-        var successfulSynthesis: JSONObject? = null
-        var selectedVoiceName = ""
-        val synthesisFailures = mutableListOf<String>()
-        for (voiceName in candidates) {
-            val payload = JSONObject().put("text", sourceText).put("voiceName", voiceName)
-            val response = sendBridgeRequest("tts.synthesize", payload, 90000)
-            if (response.optBoolean("ok")) {
-                successfulSynthesis = response
-                selectedVoiceName = voiceName
-                break
-            }
-            val error = response.optJSONObject("error")
-            val code = error?.optString("code") ?: "UNKNOWN"
-            synthesisFailures += voiceName + ":" + code
+        var installedVoices = installedOfflineHindiSanskritVoices()
+        if (installedVoices.isEmpty()) {
+            launchTtsDataInstallerForEvidence()
+            installedVoices = installedOfflineHindiSanskritVoices()
         }
-        val synthesis = successfulSynthesis
-            ?: throw AssertionError(
-                "Every installed offline English voice failed native TTS synthesis: " +
-                    synthesisFailures.joinToString()
+        val hindiSanskritVoices = (0 until voices.length())
+            .map { voices.getJSONObject(it) }
+            .filter { voice ->
+                val name = voice.optString("name")
+                val language = voice.optString("language")
+                !voice.optBoolean("networkRequired", true) &&
+                    installedVoices[name] == language &&
+                    language.matches(Regex("^(hi|sa)([-_].*)?$", RegexOption.IGNORE_CASE))
+            }
+        val selectedVoice = hindiSanskritVoices.firstOrNull {
+            it.optString("language").startsWith("sa", ignoreCase = true)
+        } ?: hindiSanskritVoices.firstOrNull()
+        assertTrue(
+            "RUNTIME_GATE_FAILURE: emulator has no installed, offline Hindi/Sanskrit voice. " +
+                "Bridge catalogue languages=" +
+                (0 until voices.length()).map { voices.getJSONObject(it).optString("language") }.distinct() +
+                "; installed Android voices=" + installedVoices,
+            selectedVoice != null
+        )
+        val voice = requireNotNull(selectedVoice)
+        val voiceName = voice.getString("name")
+        val voiceLanguage = voice.getString("language")
+        assertFalse("Selected voice must not require a network.", voice.getBoolean("networkRequired"))
+        assertEquals("Selected voice must be installed and locale-matched.", voiceLanguage, installedVoices[voiceName])
+        assertTrue(voiceLanguage.matches(Regex("^(hi|sa)([-_].*)?$", RegexOption.IGNORE_CASE)))
+
+        val sourceText = "ॐ नमः शिवाय"
+        val payload = JSONObject().put("text", sourceText).put("voiceName", voiceName)
+        try {
+            setEmulatorAirplaneMode(true)
+            assertEquals(
+                "Airplane mode must be active before Native TTS starts.",
+                "1",
+                executeShellCommand("settings get global airplane_mode_on").trim()
             )
-        val result = synthesis.getJSONObject("result")
 
-        assertTrue(result.getBoolean("sourceTextPreserved"))
-        assertEquals("wav", result.getString("container"))
-        assertEquals("pcm", result.getString("encoding"))
-        assertTrue(result.getInt("channels") in 1..2)
-        assertTrue(result.getInt("sampleRate") in 8000..192000)
-        assertTrue(result.getInt("bitsPerSample") in listOf(8, 16, 24, 32))
-        assertTrue(result.getLong("dataBytes") > 0L)
+            val synthesis = awaitBridgeSuccess("tts.synthesize", payload, 90000)
+            val result = synthesis.getJSONObject("result")
+            assertTrue(result.getBoolean("sourceTextPreserved"))
+            assertEquals("wav", result.getString("container"))
+            assertEquals("pcm", result.getString("encoding"))
+            assertTrue(result.getInt("channels") in 1..2)
+            assertTrue(result.getInt("sampleRate") in 8000..192000)
+            assertTrue(result.getInt("bitsPerSample") in listOf(8, 16, 24, 32))
+            assertTrue(result.getLong("dataBytes") > 0L)
 
-        val pcmUrl = result.getString("pcmUrl")
-        assertTrue(pcmUrl.startsWith("https://appassets.androidplatform.net/native-pcm/"))
-        val fetched = fetchPcmFromWebView(pcmUrl)
-        assertTrue(fetched.getBoolean("ok"))
-        assertEquals(200, fetched.getInt("status"))
-        assertTrue(fetched.getString("contentType").startsWith("audio/wav"))
-        assertTrue(fetched.getInt("byteLength") > 44)
-        assertEquals("RIFF", fetched.getString("riff"))
-        assertEquals("WAVE", fetched.getString("wave"))
+            val pcmUrl = result.getString("pcmUrl")
+            assertTrue(pcmUrl.startsWith("https://appassets.androidplatform.net/native-pcm/"))
+            val fetched = fetchPcmFromWebView(pcmUrl)
+            assertTrue(fetched.getBoolean("ok"))
+            assertEquals(200, fetched.getInt("status"))
+            assertTrue(fetched.getString("contentType").startsWith("audio/wav"))
+            assertTrue(fetched.getInt("byteLength") > 44)
+            assertEquals("RIFF", fetched.getString("riff"))
+            assertEquals("WAVE", fetched.getString("wave"))
 
-        android.util.Log.i("SwarSadhikaRuntime",
-            "OFFLINE_ENGLISH_TTS_WAV=PASS; NETWORK_DISABLED_REQUESTED=PASS; PCM_ASSET_FETCH=PASS; voice=" +
-                selectedVoiceName + "; gender=unknown; bytes=" + fetched.getInt("byteLength"))
+            android.util.Log.i("SwarSadhikaRuntime",
+                "OFFLINE_AIRPLANE_MODE=PASS; NATIVE_TTS_WAV=PASS; PCM_ASSET_FETCH=PASS; " +
+                    "voice=" + voiceName + "; language=" + voiceLanguage +
+                    "; networkRequired=false; gender=unknown; bytes=" + fetched.getInt("byteLength"))
+        } finally {
+            setEmulatorAirplaneMode(false)
+        }
+    }
+
+    private fun executeShellCommand(command: String): String {
+        val descriptor = InstrumentationRegistry.getInstrumentation().uiAutomation
+            .executeShellCommand(command)
+        return ParcelFileDescriptor.AutoCloseInputStream(descriptor)
+            .bufferedReader()
+            .use { it.readText() }
+    }
+
+    private fun setEmulatorAirplaneMode(enabled: Boolean) {
+        val expected = if (enabled) "1" else "0"
+        val state = if (enabled) "true" else "false"
+        val wifiCommand = if (enabled) "disable" else "enable"
+        val dataCommand = if (enabled) "disable" else "enable"
+
+        // Keep each shell operation separate: UiAutomation can return an empty
+        // stdout stream for a compound command even when its individual commands run.
+        executeShellCommand("settings put global airplane_mode_on " + expected)
+        executeShellCommand(
+            "am broadcast -a android.intent.action.AIRPLANE_MODE --ez state " + state
+        )
+        executeShellCommand("svc wifi " + wifiCommand)
+        executeShellCommand("svc data " + dataCommand)
+
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        var observed = ""
+        while (System.nanoTime() < deadline) {
+            observed = executeShellCommand("settings get global airplane_mode_on").trim()
+            if (observed == expected) {
+                Thread.sleep(1000)
+                return
+            }
+            Thread.sleep(250)
+        }
+        throw AssertionError(
+            "Could not change emulator airplane mode. Expected " + expected +
+                ", observed shell output: " + observed
+        )
     }
 
     private fun waitForMainPage() {
