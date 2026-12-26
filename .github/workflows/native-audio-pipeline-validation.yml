@@ -1,0 +1,51 @@
+name: Native Audio Pipeline Validation
+
+on:
+  push:
+    branches: [main, "add/**", "fix/**", "tests/**"]
+    paths:
+      - "assets/js/native/pcm-speech-to-singing-engine.js"
+      - "tests/native-audio-pipeline.test.mjs"
+      - ".github/workflows/native-audio-pipeline-validation.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "assets/js/native/pcm-speech-to-singing-engine.js"
+      - "tests/native-audio-pipeline.test.mjs"
+      - ".github/workflows/native-audio-pipeline-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-audio-pipeline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node-audio-pipeline:
+    name: Native PCM DSP unit and contract tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify required source and test files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s assets/js/native/pcm-speech-to-singing-engine.js
+          test -s tests/native-audio-pipeline.test.mjs
+          test ! -e package.json
+
+      - name: Run permanent PCM pipeline tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --experimental-default-type=module --test tests/native-audio-pipeline.test.mjs
