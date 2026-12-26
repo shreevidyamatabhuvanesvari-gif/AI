@@ -1,6 +1,7 @@
 package com.swarsadhika.ai
 
 import android.os.ParcelFileDescriptor
+import android.content.Intent
 import android.speech.tts.TextToSpeech
 import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
@@ -73,6 +74,31 @@ class NativeBridgeInstrumentedTest {
         return voices.get()
     }
 
+    private fun launchTtsDataInstallerForEvidence() {
+        val intent = Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).apply {
+            putStringArrayListExtra(
+                TextToSpeech.Engine.EXTRA_CHECK_VOICE_DATA_FOR,
+                arrayListOf("hin-IND", "san-IND")
+            )
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            InstrumentationRegistry.getInstrumentation().context.startActivity(intent)
+            Thread.sleep(2500)
+            val dumpCommand = "uiautomator dump /sdcard/swar-tts-installer.xml >/dev/null 2>&1; cat /sdcard/swar-tts-installer.xml"
+            val hierarchy = executeShellCommand(dumpCommand)
+            android.util.Log.i(
+                "SwarSadhikaRuntime",
+                "TTS_DATA_INSTALLER_UI=" + hierarchy.take(12000)
+            )
+        } catch (error: Exception) {
+            android.util.Log.w("SwarSadhikaRuntime", "TTS_DATA_INSTALLER_UNAVAILABLE=" + error.message)
+        } finally {
+            executeShellCommand("input keyevent 4")
+            Thread.sleep(1000)
+        }
+    }
+
     @Test
     fun mainActivityLoadsTrustedPackagedPageAndInjectedBridge() {
         val page = JSONObject(
@@ -126,7 +152,11 @@ class NativeBridgeInstrumentedTest {
     fun offlineTtsProducesFetchablePcmWavThroughWebViewAssetLoader() {
         val catalog = awaitBridgeSuccess("tts.listVoices", null, 30000)
         val voices = catalog.getJSONObject("result").getJSONArray("voices")
-        val installedVoices = installedOfflineHindiSanskritVoices()
+        var installedVoices = installedOfflineHindiSanskritVoices()
+        if (installedVoices.isEmpty()) {
+            launchTtsDataInstallerForEvidence()
+            installedVoices = installedOfflineHindiSanskritVoices()
+        }
         val hindiSanskritVoices = (0 until voices.length())
             .map { voices.getJSONObject(it) }
             .filter { voice ->
