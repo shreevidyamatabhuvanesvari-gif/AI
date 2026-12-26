@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: native-android-build-${{ github.ref }}
@@ -84,3 +84,20 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+
+      - name: Publish permanent latest APK release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: swar-sadhika-latest
+          name: Swar-Sadhika Android — Latest
+          target_commitish: ${{ github.sha }}
+          body: |
+            Rolling release for the latest successful Android debug build.
+            The APK asset is replaced on each successful main-branch Android build.
+          files: android/app/build/outputs/apk/debug/app-debug.apk
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          make_latest: true
+          draft: false
+          prerelease: false
