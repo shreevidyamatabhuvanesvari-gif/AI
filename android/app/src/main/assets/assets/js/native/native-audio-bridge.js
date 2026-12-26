@@ -513,7 +513,7 @@ export function mountNativeAudioBridge({
     });
   }
 
-  function close() {
+  function closeNativeBridge() {
     if (closed) return false;
     if (activeSynthesisId !== null) sendCancellationWithoutWaiting();
     closed = true;
@@ -540,6 +540,15 @@ export function mountNativeAudioBridge({
     });
   }
 
+  let adapterApi = null;
+  let adapterReady = Promise.resolve(null);
+  function close() {
+    if (adapterApi) {
+      try { Promise.resolve(adapterApi.close()).catch(() => {}); } catch (_) {}
+      adapterApi = null;
+    }
+    return closeNativeBridge();
+  }
   controller = Object.freeze({
     getCapabilities,
     listVoices,
@@ -547,7 +556,29 @@ export function mountNativeAudioBridge({
     cancel,
     fetchPcm,
     createSingingEngine,
-    close
+    close,
+    get adapterReady() { return adapterReady; }
   });
+  // Adapter bootstrap is kept inside the existing native bridge entry path.
+  adapterReady = import("./native-speech-to-singing-adapter.js")
+    .then(module => {
+      if (!module || typeof module.mountNativeSpeechToSingingAdapter !== "function") {
+        throw fail("SINGING_ADAPTER_UNAVAILABLE", "Native Speech-to-Singing Adapter export उपलब्ध नहीं है।");
+      }
+      return module.mountNativeSpeechToSingingAdapter({ window: win, document, nativeBridge: controller });
+    })
+    .then(api => {
+      adapterApi = api;
+      win.SwarSadhikaSpeechToSinging = api;
+      win.SwarSadhikaNativeAudioBridgeState = "singing-ready";
+      return api;
+    })
+    .catch(error => {
+      win.SwarSadhikaNativeAudioBridgeState = "bridge-ready-adapter-unavailable";
+      if (win.console && typeof win.console.warn === "function") {
+        win.console.warn("[Swar-Sadhika] Speech-to-Singing Adapter mount विफल।", error);
+      }
+      return null;
+    });
   return controller;
 }
