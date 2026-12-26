@@ -501,9 +501,13 @@ class NativeAudioBridge(context: Context) {
     private fun offlineVoices(): List<Voice> {
         if (!isReady) return emptyList()
         return try {
+            val notInstalledFeature = TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED
             textToSpeech.voices
                 .orEmpty()
-                .filter { !it.isNetworkConnectionRequired }
+                .filter { voice ->
+                    !voice.isNetworkConnectionRequired &&
+                        !voice.features.orEmpty().contains(notInstalledFeature)
+                }
                 .sortedWith(compareBy<Voice>({ it.locale.toLanguageTag() }, { it.name }))
         } catch (_: Exception) {
             emptyList()
