@@ -19,6 +19,25 @@ test('GROUP 2: measured pitch, duration, contour, silence, finite output and abo
  const silent=await processPcm(new Float32Array(4096),SR,{pitchSemitones:4,durationScale:.8,formantAmount:.5});assert.ok(silent.samples.every(x=>x===0));
  const ac=new AbortController(),pending=processPcm(sine(220,25),SR,{durationScale:1.5},ac.signal);setTimeout(()=>ac.abort(),1);await assert.rejects(pending,e=>e.code==='ABORTED');
 });
+test('GROUP 3: tempo and swara score validation, duration mapping and voiced-frame processing',async()=>{
+ const input=sine(220,2),score={
+  tempoBpm:120,tonicHz:220,transitionSeconds:.04,
+  notes:[{swara:'sa',beats:2},{swara:'pa',beats:2}]
+ };
+ const out=await processPcm(input,SR,{swarScore:score});
+ assert.equal(out.frames,input.length);
+ assert.equal(out.processing.swarScore.tempoBpm,120);
+ assert.equal(out.processing.swarScore.tonicHz,220);
+ assert.equal(out.processing.swarScore.totalBeats,4);
+ assert.equal(out.processing.swarScore.notes,2);
+ assert.ok(out.processing.swarScore.voicedFrames>0);
+ assert.ok(out.processing.swarScore.maximumAbsoluteShiftSemitones>0);
+ assert.ok(out.wav instanceof ArrayBuffer);
+ assert.throws(()=>processPcm(input,SR,{swarScore:{tempoBpm:120,tonicHz:220,notes:[{swara:'x',beats:2},{swara:'sa',beats:2}]}}),e=>e.code==='SWARA_UNSUPPORTED');
+ assert.throws(()=>processPcm(input,SR,{swarScore:{tempoBpm:120,tonicHz:220,notes:[{swara:'sa',beats:2},{swara:'pa',beats:2}]},pitchContour:[{timeSeconds:0,semitones:0}]}),e=>e.code==='SWAR_SCORE_CONTOUR_CONFLICT');
+ const silent=new Float32Array(input.length);
+ await assert.rejects(processPcm(silent,SR,{swarScore:score}),e=>e.code==='SWAR_SCORE_NO_VOICED_PCM');
+});
 test('GROUP 3: exact Sanskrit source, Native Bridge contract, playback lifecycle and cleanup',async()=>{
  const text='ॐ नमः शिवाय  ।\\nशिवताण्डवस्तोत्रम्',audio=encodeMonoPcmWav(sine(220,1),SR),meta=parsePcmWav(audio);let got,fetched=false;
  const bridge={async synthesize(p){got=p;return{sourceTextPreserved:true};},async fetchPcm(){fetched=true;return{arrayBuffer:audio,metadata:meta};},async cancel(){return true;}};
