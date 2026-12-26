@@ -398,10 +398,15 @@ export async function mountNativeSpeechToSingingAdapter({
   }
 
   listen(ui.voice, "change", onVoiceChange);
-  listen(ui.speak, "click", onSpeak);
-  listen(ui.pause, "click", onPause);
-  listen(ui.resume, "click", onResume);
-  listen(ui.stop, "click", onStop);
+  // Capture at Document level so this adapter owns the controls before the
+  // legacy Index target handlers can start a second, competing SpeechSynthesis path.
+  listen(doc, "click", event => {
+    const target = event.target;
+    if (target === ui.speak) onSpeak(event);
+    else if (target === ui.pause) onPause(event);
+    else if (target === ui.resume) onResume(event);
+    else if (target === ui.stop) onStop(event);
+  });
   updateButtons();
 
   const api = Object.freeze({
