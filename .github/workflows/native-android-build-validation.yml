@@ -75,3 +75,12 @@ jobs:
           set -euo pipefail
           ./gradlew --no-daemon clean assembleDebug
           test -s app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload installable debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Swar-Sadhika-Android-debug-APK-${{ github.run_number }}
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
