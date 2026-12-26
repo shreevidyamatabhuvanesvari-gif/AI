@@ -348,9 +348,9 @@ class MainActivity : Activity() {
 }
 
 /**
- * Local Android TTS-to-WAV bridge. Only explicitly selected voices that report
- * isNetworkConnectionRequired == false are accepted. The bridge does not guess
- * a voice's gender; the user must audition and select the desired voice.
+ * Android TTS-to-WAV bridge. Explicit local or network voices are accepted per request.
+ * Network synthesis uses only the Android TTS engine, never a third-party TTS API.
+ * Voice gender is not inferred; the user must audition and select the desired voice.
  */
 class NativeAudioBridge(context: Context) {
     private data class PendingSynthesis(
@@ -427,7 +427,7 @@ class NativeAudioBridge(context: Context) {
                 operation.replyProxy,
                 operation.requestId,
                 "TTS_SYNTHESIS_FAILED",
-                "Android स्थानीय TTS ऑडियो तैयार नहीं कर सका।"
+                "Android Local/Network TTS ऑडियो तैयार नहीं कर सका।"
             )
         }
     }
@@ -454,7 +454,7 @@ class NativeAudioBridge(context: Context) {
 
         when (request.optString("command", "")) {
             "bridge.capabilities" -> sendSuccess(replyProxy, requestId, capabilitySnapshot())
-            "tts.listVoices" -> listOfflineVoices(replyProxy, requestId)
+            "tts.listVoices" -> listVoices(replyProxy, requestId)
             "tts.synthesize" -> synthesize(request, replyProxy, requestId)
             "tts.cancel" -> cancelSynthesis(replyProxy, requestId)
             else -> sendError(replyProxy, requestId, "UNKNOWN_COMMAND", "Bridge command समर्थित नहीं है।")
@@ -462,48 +462,52 @@ class NativeAudioBridge(context: Context) {
     }
 
     private fun capabilitySnapshot(): JSONObject {
-        val voices = offlineVoices()
+        val voices = availableVoices()
+        val offlineCount = voices.count { !it.isNetworkConnectionRequired }
+        val networkCount = voices.count { it.isNetworkConnectionRequired }
         return JSONObject()
             .put("name", BRIDGE_OBJECT_NAME)
             .put("protocolVersion", PROTOCOL_VERSION)
             .put("nativeTtsReady", isReady)
-            .put("offlineVoiceCount", voices.size)
-            .put("offlineSynthesis", isReady && voices.isNotEmpty())
+            .put("offlineVoiceCount", offlineCount)
+            .put("networkVoiceCount", networkCount)
+            .put("offlineSynthesis", isReady && offlineCount > 0)
+            .put("networkSynthesis", isReady && networkCount > 0)
             .put("pcmFileOutput", isReady)
             .put("pcmUrlPrefix", PCM_PATH_PREFIX)
             .put("genderDetection", false)
             .put("genderSelection", "user-audition-required")
             .put("sourceTextMutation", false)
-            .put("networkVoiceSelection", false)
+            .put("networkVoiceSelection", true)
     }
 
-    private fun listOfflineVoices(replyProxy: JavaScriptReplyProxy, requestId: String) {
+    private fun listVoices(replyProxy: JavaScriptReplyProxy, requestId: String) {
         if (!isReady) {
             sendError(replyProxy, requestId, "TTS_NOT_READY", "Android TextToSpeech अभी तैयार नहीं है।")
             return
         }
 
         val voices = JSONArray()
-        offlineVoices().forEach { voice ->
+        availableVoices().forEach { voice ->
             voices.put(
                 JSONObject()
                     .put("name", voice.name)
                     .put("language", voice.locale.toLanguageTag())
                     .put("quality", voice.quality)
                     .put("latency", voice.latency)
-                    .put("networkRequired", false)
+                    .put("networkRequired", voice.isNetworkConnectionRequired)
                     .put("gender", "unknown")
             )
         }
         sendSuccess(replyProxy, requestId, JSONObject().put("voices", voices))
     }
 
-    private fun offlineVoices(): List<Voice> {
+    private fun availableVoices(): List<Voice> {
         if (!isReady) return emptyList()
         return try {
-            textToSpeech.voices
-                .orEmpty()
-                .filter { !it.isNetworkConnectionRequired }
+            val notInstalledFeature = TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED
+            textToSpeech.voices.orEmpty()
+                .filter { voice -> !voice.features.orEmpty().contains(notInstalledFeature) }
                 .sortedWith(compareBy<Voice>({ it.locale.toLanguageTag() }, { it.name }))
         } catch (_: Exception) {
             emptyList()
@@ -533,12 +537,17 @@ class NativeAudioBridge(context: Context) {
 
         val voiceName = payload.optString("voiceName", "")
         if (voiceName.isBlank()) {
-            sendError(replyProxy, requestId, "VOICE_SELECTION_REQUIRED", "पहले सुनकर सत्यापित स्थानीय Voice चुनें।")
+            sendError(replyProxy, requestId, "VOICE_SELECTION_REQUIRED", "पहले सुनकर सत्यापित Android TTS Voice चुनें।")
             return
         }
-        val voice = offlineVoices().firstOrNull { it.name == voiceName }
+        val networkRequired = payload.optJSONObject("synthesisOptions")?.optBoolean("networkRequired", false) ?: false
+        val voice = availableVoices().firstOrNull { it.name == voiceName }
         if (voice == null) {
-            sendError(replyProxy, requestId, "OFFLINE_VOICE_NOT_FOUND", "चुनी हुई Voice उपलब्ध या ऑफलाइन नहीं है।")
+            sendError(replyProxy, requestId, "VOICE_NOT_FOUND", "चुनी हुई Android TTS Voice उपलब्ध या स्थापित नहीं है।")
+            return
+        }
+        if (voice.isNetworkConnectionRequired != networkRequired) {
+            sendError(replyProxy, requestId, "VOICE_MODE_MISMATCH", "चुनी हुई Voice के Local/Network मोड से अनुरोध मेल नहीं खाता।")
             return
         }
 
@@ -547,7 +556,7 @@ class NativeAudioBridge(context: Context) {
             return
         }
         if (textToSpeech.setVoice(voice) != TextToSpeech.SUCCESS) {
-            sendError(replyProxy, requestId, "VOICE_REJECTED", "Android TTS चुनी हुई Voice स्वीकार नहीं कर सका।")
+            sendError(replyProxy, requestId, "VOICE_REJECTED", "Android TTS चुनी हुई Local/Network Voice स्वीकार नहीं कर सका।")
             return
         }
 
