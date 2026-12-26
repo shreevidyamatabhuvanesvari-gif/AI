@@ -501,7 +501,7 @@ export function mountNativeAudioBridge({
     });
   }
 
-  function close() {
+  function closeNativeBridge() {
     if (closed) return false;
     if (activeSynthesisId !== null) sendCancellationWithoutWaiting();
     closed = true;
@@ -535,20 +535,8 @@ export function mountNativeAudioBridge({
       try { Promise.resolve(adapterApi.close()).catch(() => {}); } catch (_) {}
       adapterApi = null;
     }
-    return closeBridge();
+    return closeNativeBridge();
   }
-  const closeBridge = () => {
-    if (closed) return false;
-    if (activeSynthesisId !== null) sendCancellationWithoutWaiting();
-    closed = true;
-    nativeHost.removeEventListener("message", onNativeMessage);
-    for (const [requestId, entry] of pending) {
-      pending.delete(requestId);
-      win.clearTimeout(entry.timer);
-      entry.reject(fail("BRIDGE_CLOSED", "Native Audio Bridge बंद होने के कारण Request रद्द हुआ।", { command: entry.command }));
-    }
-    return true;
-  };
   controller = Object.freeze({
     getCapabilities,
     listVoices,
