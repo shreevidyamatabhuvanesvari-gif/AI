@@ -147,15 +147,16 @@ class NativeBridgeInstrumentedTest {
             .getJSONObject("result").getJSONArray("voices")
         val networkVoices = (0 until catalog.length()).map { catalog.getJSONObject(it) }
             .filter { it.getBoolean("networkRequired") }
-        if (networkVoices.isEmpty()) {
-            android.util.Log.w("SwarSadhikaRuntime", "NETWORK_TTS_GATE_PENDING: Android provider exposes no network-required voice in this emulator.")
+        val hindiSanskritNetworkVoices = networkVoices.filter {
+            val language = it.optString("language").lowercase()
+            language.startsWith("hi") || language.startsWith("sa")
+        }
+        if (hindiSanskritNetworkVoices.isEmpty()) {
+            android.util.Log.w("SwarSadhikaRuntime", "NETWORK_TTS_GATE_PENDING: Android provider exposes no Hindi/Sanskrit network-required voice in this emulator.")
             return
         }
 
-        val selected = networkVoices.firstOrNull {
-            val language = it.optString("language").lowercase()
-            language.startsWith("hi") || language.startsWith("sa")
-        } ?: networkVoices.first()
+        val selected = hindiSanskritNetworkVoices.first()
         val voiceName = selected.getString("name")
         val language = selected.getString("language")
         val sourceText = "ॐ नमः शिवाय"
