@@ -3146,8 +3146,8 @@ function validateEngineCompilerOutput(compiled, originalText) {
 }
 
 
-const NATIVE_SANSKRIT_SPEECH_PLAN_VERSION = "1.2.0";
-const NATIVE_SANSKRIT_SPEECH_PATTERN = /(॥\s*[०-९0-9]+\s*॥)|भुजङ्ग(?!मौक्तिक)|(स्रजोः(?=\s*गरिष्ठ))/gu;
+const NATIVE_SANSKRIT_SPEECH_PLAN_VERSION = "1.3.0";
+const NATIVE_SANSKRIT_SPEECH_PATTERN = /(॥\s*[०-९0-9]+\s*॥)|(दृषद्विचित्रतल्पयोर्भुजङ्गमौक्तिकस्रज(?:ोः|ोर्)|भुजङ्गमौक्तिकस्रज(?:ोः|ोर्))(?=$|[\s\p{P}])|भुजङ्ग(?!मौक्तिक)|(स्रजोः(?=\s*गरिष्ठ))/gu;
 const NATIVE_WORD_BOUNDARY_PATTERN = /^[\s\p{P}]$/u;
 function buildNativeSanskritSpeechPlan(sourceText, options = {}) {
   if (typeof sourceText !== "string") {
@@ -3176,6 +3176,8 @@ function buildNativeSanskritSpeechPlan(sourceText, options = {}) {
         start: match.index,
         end: match.index + match[0].length,
         kind: match[0].startsWith("॥") ? "editorial-verse-number" :
+          (match[0].startsWith("दृषद्विचित्रतल्पयोर्भुजङ्गमौक्तिकस्रज") ||
+           match[0].startsWith("भुजङ्गमौक्तिकस्रज")) ? "shiva-tandava-compound" :
           match[0] === "भुजङ्ग" ? "bhujanga-ja-boundary" : "srajor-visarga-sandhi"
       });
     }
@@ -3226,6 +3228,35 @@ function buildNativeSanskritSpeechPlan(sourceText, options = {}) {
       if (event.kind === "editorial-verse-number") {
         append("।", () => event.start);
         count("omit-editorial-verse-number");
+      } else if (event.kind === "shiva-tandava-compound") {
+        // Audio-only padaccheda for the reported long compound. Keep the source glyphs
+        // untouched; isolate the final जोः/जोर् syllable so the selected native voice
+        // cannot swallow its ओ vowel inside the long conjunct sequence.
+        const fullCompound = matchedText.startsWith("दृषद्विचित्रतल्पयोर्भुजङ्गमौक्तिकस्रज");
+        const parts = fullCompound
+          ? ["दृषद्", "विचित्र", "तल्पयोर्", "भु", "जङ्ग", "मौक्तिक", "स्र"]
+          : ["भु", "जङ्ग", "मौक्तिक", "स्र"];
+        let partOffset = 0;
+        for (const part of parts) {
+          if (matchedText.slice(partOffset, partOffset + part.length) !== part) {
+            throw new TtsEngineError("Shiva Tandava compound segmentation mismatch.", "NATIVE_SPEECH_COMPOUND_SEGMENTATION_MISMATCH");
+          }
+          append(part, i => event.start + partOffset + i);
+          partOffset += part.length;
+          append(" ", () => event.start + partOffset);
+        }
+        const ending = matchedText.slice(partOffset);
+        const endingStart = event.start + partOffset;
+        const followsGarishtha = /^\s*गरिष्ठ/u.test(sourceText.slice(event.end));
+        if (ending === "स्रजोः" || ending === "स्रजोर्") {
+          const audioEnding = followsGarishtha ? "जोर्" : "जोः";
+          const sourceEndingOffset = partOffset + "स्र".length;
+          append(audioEnding, i => event.start + sourceEndingOffset + i);
+        } else {
+          throw new TtsEngineError("Unsupported Shiva Tandava compound ending.", "NATIVE_SPEECH_COMPOUND_ENDING_UNSUPPORTED");
+        }
+        count("shiva-tandava-compound-padaccheda");
+        if (followsGarishtha && ending === "स्रजोः") count("shiva-tandava-visarga-sandhi-before-garishtha");
       } else if (event.kind === "bhujanga-ja-boundary") {
         const firstAkshara = "भु";
         append(firstAkshara, i => event.start + i);
@@ -3894,6 +3925,21 @@ function selfTest() {
   add("native-speech-plan-preserves-compiler-source",nativePlan.sourceText===nativePlanSource&&nativePlan.modified===true&&validateNativeSanskritSpeechPlan(nativePlan,nativePlanSource).valid);
   add("native-speech-plan-keeps-ja-in-bhujanga",nativePlan.nativeSpeechText.includes("भु जङ्गतुङ्गमालिकाम्")&&!nativePlan.nativeSpeechText.includes("भुजङ्गतुङ्गमालिकाम्"));
   add("native-speech-plan-realizes-reported-anusvara",nativePlan.nativeSpeechText.includes("विनोदमद्भुतम् बिभर्तु")&&!nativePlan.nativeSpeechText.includes("विनोदमद्भुतं बिभर्तु"));
+  const shivaCompoundSource="दृषद्विचित्रतल्पयोर्भुजङ्गमौक्तिकस्रजोः";
+  const shivaCompoundPlan=buildNativeSanskritSpeechPlan(shivaCompoundSource,{backendType:"native"});
+  add("native-speech-plan-segments-complete-shiva-tandava-compound",
+    shivaCompoundPlan.nativeSpeechText==="दृषद् विचित्र तल्पयोर् भु जङ्ग मौक्तिक स्र जोः"&&
+    shivaCompoundPlan.sourceText===shivaCompoundSource&&
+    validateNativeSanskritSpeechPlan(shivaCompoundPlan,shivaCompoundSource).valid);
+  add("native-speech-plan-keeps-final-joh-vowel-explicit",
+    shivaCompoundPlan.nativeSpeechText.endsWith("स्र जोः")&&shivaCompoundPlan.nativeSpeechText.includes("जोः"));
+  add("native-speech-plan-applies-compound-visarga-sandhi-before-garishtha",
+    buildNativeSanskritSpeechPlan(shivaCompoundSource+" गरिष्ठरत्नलोष्ठयोः",{backendType:"native"}).nativeSpeechText===
+      "दृषद् विचित्र तल्पयोर् भु जङ्ग मौक्तिक स्र जोर् गरिष्ठरत्नलोष्ठयोः");
+  add("native-speech-plan-segments-subcompound-without-full-prefix",
+    buildNativeSanskritSpeechPlan("भुजङ्गमौक्तिकस्रजोः",{backendType:"native"}).nativeSpeechText==="भु जङ्ग मौक्तिक स्र जोः");
+  add("native-speech-plan-preserves-other-srajo-visarga-context",
+    buildNativeSanskritSpeechPlan("स्रजोः शिवम्",{backendType:"native"}).nativeSpeechText==="स्रजोः शिवम्");
   const srajorSandhiSource="दृषद्विचित्रतल्पयोर्भुजङ्गमौक्तिकस्रजोः\nगरिष्ठरत्नलोष्ठयोः";
   const srajorSandhiPlan=buildNativeSanskritSpeechPlan(srajorSandhiSource,{backendType:"native"});
   add("native-speech-plan-does-not-split-bhujang-mautika",
