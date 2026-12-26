@@ -101,13 +101,15 @@ function validateCapabilities(result) {
       result.name !== BRIDGE_OBJECT_NAME || result.protocolVersion !== PROTOCOL_VERSION ||
       typeof result.nativeTtsReady !== "boolean" ||
       !Number.isInteger(result.offlineVoiceCount) || result.offlineVoiceCount < 0 ||
+      !Number.isInteger(result.networkVoiceCount) || result.networkVoiceCount < 0 ||
       typeof result.offlineSynthesis !== "boolean" ||
+      typeof result.networkSynthesis !== "boolean" ||
       typeof result.pcmFileOutput !== "boolean" ||
       result.pcmUrlPrefix !== PCM_PATH_PREFIX ||
       result.genderDetection !== false ||
       result.genderSelection !== "user-audition-required" ||
       result.sourceTextMutation !== false ||
-      result.networkVoiceSelection !== false) {
+      result.networkVoiceSelection !== true) {
     throw fail("CAPABILITY_CONTRACT_MISMATCH", "Kotlin Native Bridge का capability contract अपेक्षित रूप से मेल नहीं खाता।");
   }
   return Object.freeze({ ...result });
@@ -121,7 +123,7 @@ function validateVoiceCatalog(result) {
   const voices = result.voices.map((voice, index) => {
     if (!voice || typeof voice.name !== "string" || !voice.name.trim() ||
         typeof voice.language !== "string" || !voice.language.trim() ||
-        voice.networkRequired !== false || voice.gender !== "unknown" ||
+        typeof voice.networkRequired !== "boolean" || voice.gender !== "unknown" ||
         !Number.isInteger(voice.quality) || !Number.isInteger(voice.latency)) {
       throw fail("VOICE_CATALOG_INVALID", `Voice Catalog का ${index + 1}वाँ record असंगत है।`);
     }
@@ -134,7 +136,7 @@ function validateVoiceCatalog(result) {
       language: voice.language,
       quality: voice.quality,
       latency: voice.latency,
-      networkRequired: false,
+      networkRequired: voice.networkRequired,
       gender: "unknown"
     });
   });
@@ -410,12 +412,22 @@ export function mountNativeAudioBridge({
     }
     if (text.length > 4000) throw fail("TEXT_TOO_LONG", "पाठ Android TTS की अधिकतम अनुमत सीमा से बड़ा है।");
     if (typeof voiceName !== "string" || !voiceName.trim()) {
-      throw fail("VOICE_SELECTION_REQUIRED", "पहले सुनकर चुनी गई Offline Voice का नाम आवश्यक है।");
+      throw fail("VOICE_SELECTION_REQUIRED", "पहले सुनकर चुनी गई Android TTS Voice का नाम आवश्यक है।");
+    }
+    const synthesisOptions = options.synthesisOptions || {};
+    if (!synthesisOptions || typeof synthesisOptions !== "object" || Array.isArray(synthesisOptions) ||
+        typeof synthesisOptions.networkRequired !== "boolean") {
+      throw fail("VOICE_MODE_REQUIRED", "चुनी हुई Voice का Local/Network मोड स्पष्ट रूप से देना आवश्यक है।");
+    }
+    const catalog = await listVoices();
+    const selectedVoice = catalog.find(voice => voice.name === voiceName);
+    if (!selectedVoice || selectedVoice.networkRequired !== synthesisOptions.networkRequired) {
+      throw fail("VOICE_MODE_MISMATCH", "चुनी हुई Voice के Local/Network मोड से अनुरोध मेल नहीं खाता।");
     }
     if (activeSynthesisId !== null) throw fail("SYNTHESIS_BUSY", "एक स्थानीय TTS Synthesis पहले से चल रहा है।");
     const timeoutMs = options.timeoutMs === undefined ? synthesisTimeoutMs :
       requirePositiveInteger(options.timeoutMs, "synthesis timeout", 600000);
-    const requestPromise = sendRequest("tts.synthesize", { text, voiceName }, timeoutMs);
+    const requestPromise = sendRequest("tts.synthesize", { text, voiceName, synthesisOptions }, timeoutMs);
     const current = [...pending.entries()].find(([, entry]) => entry.command === "tts.synthesize");
     activeSynthesisId = current ? current[0] : "pending";
     try {
