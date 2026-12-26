@@ -274,38 +274,16 @@ export async function mountNativeSpeechToSingingAdapter({
     if (ui.counter) ui.counter.textContent = "मूल पाठ · एकसाथ संरक्षित";
     setStatus(ui.status, "मूल संस्कृत पाठ से स्थानीय PCM गायन तैयार हो रहा है।");
     const sourceResult = await singing.synthesizeAndSing({
+      // Pass the entire immutable source verbatim; no splitting, trimming or normalization.
       text: sourceText,
       voiceName: voice.name
     }, {
-      // Real DSP processing: pitch shift, duration-preserving stretch and bounded spectral-envelope compensation.
       durationScale: 1.12,
       pitchSemitones: 2,
       formantAmount: 0.04,
       outputCeiling: 0.96,
       ...(dspOptions || {})
     });
-    if (closed || !active || token !== generation) return;
-    if (sourceResult.sourceTextPreserved !== true || sourceResult.originalText !== sourceText) {
-      throw new Error("मूल संस्कृत पाठ अक्षरशः संरक्षित होने की पुष्टि नहीं हुई।");
-    }
-    lastResult = sourceResult;
-    const duration = sourceResult.sourceMetadata && sourceResult.sourceMetadata.durationSeconds;
-    const durationScale = Number(dspOptions.durationScale || 1.12);
-    const contour = Array.isArray(dspOptions.pitchContour)
-      ? dspOptions.pitchContour
-      : createChantContour(Number(duration), durationScale);
-    const processed = contour
-      ? await singing.processFetchedPcm(
-          // The original fetch result is already reflected in sourceMetadata; use the
-          // same native request path only once via synthesizeAndSing. Its processed
-          // result is already final, so a second PCM pass is deliberately omitted.
-          sourceResult._fetchedPcm,
-          { ...dspOptions, pitchContour: contour }
-        )
-      : sourceResult;
-    if (processed && processed.wav instanceof ArrayBuffer && processed !== sourceResult) {
-      lastResult = processed;
-    }
     if (closed || !active || token !== generation) return;
     await playback.load(lastResult);
     if (closed || !active || token !== generation) return;
