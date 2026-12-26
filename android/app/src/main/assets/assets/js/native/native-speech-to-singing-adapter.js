@@ -19,7 +19,7 @@ function validateVoice(voice) {
   return Boolean(voice &&
     typeof voice.name === "string" && voice.name.trim() &&
     typeof voice.language === "string" && LANGUAGE_PATTERN.test(voice.language) &&
-    voice.networkRequired === false);
+    typeof voice.networkRequired === "boolean");
 }
 
 function createWebAudioPlayback(win) {
@@ -212,13 +212,15 @@ export async function mountNativeSpeechToSingingAdapter({
     const placeholder = doc.createElement("option");
     placeholder.value = "";
     placeholder.textContent = voices.length
-      ? "पहले अपनी सुनी-परखी स्थानीय Voice चुनें"
-      : "स्थानीय Hindi/Sanskrit Voice उपलब्ध नहीं";
+      ? "पहले सुनी-परखी Hindi/Sanskrit Voice चुनें"
+      : "Hindi/Sanskrit Local या Network Voice उपलब्ध नहीं";
     ui.voice.appendChild(placeholder);
     for (const voice of voices) {
       const option = doc.createElement("option");
       option.value = voice.name;
-      option.textContent = voice.name + " · " + voice.language + " · श्रवण-जाँच आवश्यक";
+      option.textContent = voice.name + " · " + voice.language + " · " +
+        (voice.networkRequired ? "🌐 Online · Internet आवश्यक" : "स्थानीय · Offline") +
+        " · श्रवण-जाँच आवश्यक";
       ui.voice.appendChild(option);
     }
     // Never auto-select a voice or infer gender from Android's unknown metadata.
@@ -226,9 +228,9 @@ export async function mountNativeSpeechToSingingAdapter({
     ui.voice.value = selectedVoiceName;
     updateButtons();
     if (!voices.length) {
-      setStatus(ui.status, "स्थानीय Offline Hindi/Sanskrit Voice नहीं मिली। Android TTS Settings में Voice Data स्थापित करें, फिर App दोबारा खोलें।", true);
+      setStatus(ui.status, "Android TTS में Hindi/Sanskrit Local या Network Voice उपलब्ध नहीं मिली। TTS Engine में संबंधित Voice Data उपलब्ध/सक्रिय करें।", true);
     } else if (!selectedVoiceName) {
-      setStatus(ui.status, "स्थानीय Voices मिलीं। स्त्री-स्वर का नमूना स्वयं सुनकर Voice चुनें; लिंग स्वतः अनुमानित नहीं किया जाएगा।");
+      setStatus(ui.status, "Hindi/Sanskrit Voices मिलीं। Local या Network Voice का नमूना स्वयं सुनकर चुनें; Android लिंग की पुष्टि नहीं करता।");
     }
     return voices.slice();
   }
@@ -272,12 +274,15 @@ export async function mountNativeSpeechToSingingAdapter({
     if (closed || !active || token !== generation) return;
     if (ui.line) ui.line.textContent = sourceText;
     if (ui.counter) ui.counter.textContent = "मूल पाठ · एकसाथ संरक्षित";
-    setStatus(ui.status, "मूल संस्कृत पाठ से स्थानीय PCM गायन तैयार हो रहा है।");
+    setStatus(ui.status, voice.networkRequired
+      ? "Android Network TTS से मूल संस्कृत पाठ का PCM तैयार हो रहा है। इंटरनेट आवश्यक है।"
+      : "Android Local TTS से मूल संस्कृत पाठ का PCM तैयार हो रहा है।");
     const sourceResult = await singing.synthesizeAndSing({
       // Pass the entire immutable source verbatim; no splitting, trimming or normalization.
       text: sourceText,
       voiceName: voice.name
     }, {
+      synthesisOptions: { networkRequired: voice.networkRequired },
       durationScale: 1.12,
       pitchSemitones: 2,
       formantAmount: 0.04,
@@ -285,7 +290,11 @@ export async function mountNativeSpeechToSingingAdapter({
       ...(dspOptions || {})
     });
     if (closed || !active || token !== generation) return;
-    await playback.load(lastResult);
+    if (!sourceResult || sourceResult.sourceTextPreserved !== true || sourceResult.originalText !== sourceText) {
+      throw new Error("मूल संस्कृत पाठ की अक्षरशः सुरक्षा सत्यापित नहीं हुई।");
+    }
+    lastResult = sourceResult;
+    await playback.load(sourceResult);
     if (closed || !active || token !== generation) return;
     while (paused && active && token === generation) await wait(120);
     if (!active || token !== generation || closed) return;
@@ -327,9 +336,13 @@ export async function mountNativeSpeechToSingingAdapter({
           paused = false;
           dispatchState();
           updateButtons();
-          setStatus(ui.status, "स्थानीय Speech-to-Singing Playback पूरा हुआ।");
+          setStatus(ui.status, voice.networkRequired
+            ? "Android Network TTS से प्राप्त PCM का Playback पूरा हुआ।"
+            : "Android Local TTS से प्राप्त PCM का Playback पूरा हुआ।");
           doc.dispatchEvent(new win.CustomEvent("ai-index-tts-finished", {
-            detail: { message: "स्थानीय Speech-to-Singing Playback पूरा हुआ।" }
+            detail: { message: voice.networkRequired
+              ? "Android Network TTS Playback पूरा हुआ।"
+              : "Android Local TTS Playback पूरा हुआ।" }
           }));
         }
       } catch (error) {
@@ -379,8 +392,9 @@ export async function mountNativeSpeechToSingingAdapter({
     updateButtons();
     const voice = currentVoice();
     setStatus(ui.status, voice
-      ? "चुनी हुई Voice: " + voice.name + " · " + voice.language + "। स्त्री-स्वर की पुष्टि सुनकर करें।"
-      : "पहले सुनी-परखी स्थानीय Hindi/Sanskrit Voice चुनें।");
+      ? "चुनी हुई " + (voice.networkRequired ? "Network Voice (Internet आवश्यक): " : "Local Voice: ") +
+        voice.name + " · " + voice.language + "। स्त्री-स्वर की पुष्टि स्वयं सुनकर करें।"
+      : "पहले सुनी-परखी Hindi/Sanskrit Local या Network Voice चुनें।");
   }
 
   listen(ui.voice, "change", onVoiceChange);
@@ -395,7 +409,10 @@ export async function mountNativeSpeechToSingingAdapter({
       active, paused, closed, voiceCount: voices.length,
       selectedVoice: currentVoice() && currentVoice().name || null,
       processed: Boolean(lastResult),
-      mode: "offline-native-tts-pcm-chant-contour-webaudio"
+      mode: currentVoice() && currentVoice().networkRequired
+        ? "android-network-tts-pcm-dsp-webaudio"
+        : "android-local-tts-pcm-dsp-webaudio",
+      networkRequired: Boolean(currentVoice() && currentVoice().networkRequired)
     }),
     refreshVoices,
     start: () => start(),
