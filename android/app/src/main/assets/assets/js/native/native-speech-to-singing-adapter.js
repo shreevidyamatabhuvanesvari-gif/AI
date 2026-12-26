@@ -138,17 +138,6 @@ function createWebAudioPlayback(win) {
   });
 }
 
-function createChantContour(durationSeconds, durationScale) {
-  const duration = durationSeconds * durationScale;
-  if (!Number.isFinite(duration) || duration < 0.08) return null;
-  // A conservative, time-varying chant contour; it is not a phoneme-aligned score.
-  const semitones = [0, 2, 4, 3, 1, -1, 0];
-  return semitones.map((value, index) => ({
-    timeSeconds: duration * index / (semitones.length - 1),
-    semitones: value
-  }));
-}
-
 export async function mountNativeSpeechToSingingAdapter({
   window: win = globalThis,
   document: doc = win.document,
@@ -288,8 +277,9 @@ export async function mountNativeSpeechToSingingAdapter({
       text: sourceText,
       voiceName: voice.name
     }, {
+      // Real DSP processing: pitch shift, duration-preserving stretch and bounded spectral-envelope compensation.
       durationScale: 1.12,
-      pitchSemitones: 0,
+      pitchSemitones: 2,
       formantAmount: 0.04,
       outputCeiling: 0.96,
       ...(dspOptions || {})
