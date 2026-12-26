@@ -33,8 +33,8 @@ test('GROUP 3: tempo and swara score validation, duration mapping and voiced-fra
  assert.ok(out.processing.swarScore.voicedFrames>0);
  assert.ok(out.processing.swarScore.maximumAbsoluteShiftSemitones>0);
  assert.ok(out.wav instanceof ArrayBuffer);
- assert.throws(()=>processPcm(input,SR,{swarScore:{tempoBpm:120,tonicHz:220,notes:[{swara:'x',beats:2},{swara:'sa',beats:2}]}}),e=>e.code==='SWARA_UNSUPPORTED');
- assert.throws(()=>processPcm(input,SR,{swarScore:{tempoBpm:120,tonicHz:220,notes:[{swara:'sa',beats:2},{swara:'pa',beats:2}]},pitchContour:[{timeSeconds:0,semitones:0}]}),e=>e.code==='SWAR_SCORE_CONTOUR_CONFLICT');
+ await assert.rejects(processPcm(input,SR,{swarScore:{tempoBpm:120,tonicHz:220,notes:[{swara:'x',beats:2},{swara:'sa',beats:2}]}}),e=>e.code==='SWARA_UNSUPPORTED');
+ await assert.rejects(processPcm(input,SR,{swarScore:{tempoBpm:120,tonicHz:220,notes:[{swara:'sa',beats:2},{swara:'pa',beats:2}]},pitchContour:[{timeSeconds:0,semitones:0}]}),e=>e.code==='SWAR_SCORE_CONTOUR_CONFLICT');
  const silent=new Float32Array(input.length);
  await assert.rejects(processPcm(silent,SR,{swarScore:score}),e=>e.code==='SWAR_SCORE_NO_VOICED_PCM');
 });
