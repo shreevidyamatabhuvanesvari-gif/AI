@@ -109,14 +109,19 @@ class NativeBridgeInstrumentedTest {
         val capabilityResult = capabilities.getJSONObject("result")
         assertEquals("SwarSadhikaAndroid", capabilityResult.getString("name"))
         assertTrue(capabilityResult.getInt("protocolVersion") > 0)
-        assertFalse(capabilityResult.getBoolean("networkVoiceSelection"))
+        assertTrue(capabilityResult.getBoolean("networkVoiceSelection"))
+        assertTrue(capabilityResult.has("networkVoiceCount"))
+        assertTrue(capabilityResult.has("networkSynthesis"))
         assertFalse(capabilityResult.getBoolean("genderDetection"))
         assertEquals("user-audition-required", capabilityResult.getString("genderSelection"))
 
         val catalog = awaitBridgeSuccess("tts.listVoices", null, 30000)
         val voices = catalog.getJSONObject("result").getJSONArray("voices")
+        var observedNetworkVoices = 0
+        var observedOfflineVoices = 0
         for (index in 0 until voices.length()) {
-            assertFalse(voices.getJSONObject(index).getBoolean("networkRequired"))
+            val voice = voices.getJSONObject(index)
+            if (voice.getBoolean("networkRequired")) observedNetworkVoices++ else observedOfflineVoices++
         }
 
         // Voice discovery can complete after the first capability snapshot.
@@ -125,13 +130,58 @@ class NativeBridgeInstrumentedTest {
         val readyCapabilities = awaitBridgeSuccess("bridge.capabilities", null, 30000)
             .getJSONObject("result")
         assertTrue(readyCapabilities.getBoolean("nativeTtsReady"))
-        assertEquals(voices.length(), readyCapabilities.getInt("offlineVoiceCount"))
-        assertEquals(voices.length() > 0, readyCapabilities.getBoolean("offlineSynthesis"))
+        assertEquals(observedOfflineVoices, readyCapabilities.getInt("offlineVoiceCount"))
+        assertEquals(observedNetworkVoices, readyCapabilities.getInt("networkVoiceCount"))
+        assertEquals(observedOfflineVoices > 0, readyCapabilities.getBoolean("offlineSynthesis"))
+        assertEquals(observedNetworkVoices > 0, readyCapabilities.getBoolean("networkSynthesis"))
         assertTrue(readyCapabilities.getBoolean("pcmFileOutput"))
 
         android.util.Log.i("SwarSadhikaRuntime",
             "WEBMESSAGE_ROUND_TRIP=PASS; OFFLINE_VOICE_CATALOG=PASS; " +
                 "TTS_READY_CAPABILITIES=PASS; voiceCount=" + voices.length())
+    }
+
+    @Test
+    fun networkVoiceSelectionRequiresExplicitMatchingModeAndPreservesSanskritPcm() {
+        val catalog = awaitBridgeSuccess("tts.listVoices", null, 30000)
+            .getJSONObject("result").getJSONArray("voices")
+        val networkVoices = (0 until catalog.length()).map { catalog.getJSONObject(it) }
+            .filter { it.getBoolean("networkRequired") }
+        if (networkVoices.isEmpty()) {
+            android.util.Log.w("SwarSadhikaRuntime", "NETWORK_TTS_GATE_PENDING: Android provider exposes no network-required voice in this emulator.")
+            return
+        }
+
+        val selected = networkVoices.firstOrNull {
+            val language = it.optString("language").lowercase()
+            language.startsWith("hi") || language.startsWith("sa")
+        } ?: networkVoices.first()
+        val voiceName = selected.getString("name")
+        val language = selected.getString("language")
+        val sourceText = "ॐ नमः शिवाय"
+
+        val mismatch = JSONObject().put("text", sourceText).put("voiceName", voiceName)
+            .put("synthesisOptions", JSONObject().put("networkRequired", false))
+        val rejected = sendBridgeRequest("tts.synthesize", mismatch, 30000)
+        assertFalse("Network voice must never be accepted as offline.", rejected.optBoolean("ok"))
+        assertEquals("VOICE_MODE_MISMATCH", rejected.optJSONObject("error")?.optString("code"))
+
+        restoreEmulatorNetwork = true
+        setEmulatorNetworkEnabled(true)
+        val payload = JSONObject().put("text", sourceText).put("voiceName", voiceName)
+            .put("synthesisOptions", JSONObject().put("networkRequired", true))
+        val response = sendBridgeRequest("tts.synthesize", payload, 120000)
+        assertTrue("Android Network TTS synthesis failed for $voiceName ($language): $response", response.optBoolean("ok"))
+        val result = response.getJSONObject("result")
+        assertTrue(result.getBoolean("sourceTextPreserved"))
+        assertEquals("wav", result.getString("container"))
+        assertEquals("pcm", result.getString("encoding"))
+        assertTrue(result.getLong("dataBytes") > 0L)
+        val fetched = fetchPcmFromWebView(result.getString("pcmUrl"))
+        assertTrue(fetched.getBoolean("ok"))
+        assertEquals("RIFF", fetched.getString("riff"))
+        assertEquals("WAVE", fetched.getString("wave"))
+        android.util.Log.i("SwarSadhikaRuntime", "NETWORK_TTS_PCM=PASS; voice=" + voiceName + "; language=" + language + "; bytes=" + fetched.getInt("byteLength"))
     }
 
     @Test
