@@ -414,14 +414,14 @@ export function mountNativeAudioBridge({
     if (typeof voiceName !== "string" || !voiceName.trim()) {
       throw fail("VOICE_SELECTION_REQUIRED", "पहले सुनकर चुनी गई Android TTS Voice का नाम आवश्यक है।");
     }
-    const synthesisOptions = options.synthesisOptions === undefined
+    const requestedSynthesisOptions = options.synthesisOptions === undefined
       ? { networkRequired: false }
       : options.synthesisOptions;
-    if (!synthesisOptions || typeof synthesisOptions !== "object" || Array.isArray(synthesisOptions) ||
-        (synthesisOptions.networkRequired !== undefined && typeof synthesisOptions.networkRequired !== "boolean")) {
+    if (!requestedSynthesisOptions || typeof requestedSynthesisOptions !== "object" || Array.isArray(requestedSynthesisOptions) ||
+        (requestedSynthesisOptions.networkRequired !== undefined && typeof requestedSynthesisOptions.networkRequired !== "boolean")) {
       throw fail("VOICE_MODE_INVALID", "Voice का Local/Network mode boolean होना चाहिए।");
     }
-    synthesisOptions.networkRequired = synthesisOptions.networkRequired === true;
+    const synthesisOptions = Object.freeze({ networkRequired: requestedSynthesisOptions.networkRequired === true });
     const catalog = await listVoices();
     const selectedVoice = catalog.find(voice => voice.name === voiceName);
     if (!selectedVoice || selectedVoice.networkRequired !== synthesisOptions.networkRequired) {
