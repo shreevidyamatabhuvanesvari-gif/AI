@@ -143,6 +143,71 @@ class PcmSpeechToSingingRuntimeInstrumentedTest {
     }
 
     @Test
+    fun packagedAndroidSwarScoreProcessesImmutableSourceText() {
+        val voice = installedOfflineEnglishVoice()
+        val voiceLiteral = JSONObject.quote(voice)
+        val result = runJsAwait("""
+            (async function() {
+              const native = await window.SwarSadhikaNativeAudioBridgeReady;
+              if (!native) throw new Error('PACKAGED_NATIVE_BRIDGE_NOT_READY');
+              const engine = await native.createSingingEngine();
+              const sourceText = 'ॐ नमः शिवाय';
+              const swarScore = {
+                tempoBpm: 90,
+                tonicHz: 196,
+                transitionSeconds: 0.08,
+                notes: [
+                  { swara: 'sa', octave: 0, beats: 1 },
+                  { swara: 'pa', octave: 0, beats: 1 },
+                  { swara: 'sa', octave: 0, beats: 1 }
+                ]
+              };
+              const output = await engine.synthesizeAndSing(
+                { text: sourceText, voiceName: $voiceLiteral },
+                { swarScore: swarScore, formantAmount: 0, outputCeiling: 0.96 }
+              );
+              const report = output.processing && output.processing.swarScore;
+              if (output.originalText !== sourceText || output.sourceTextPreserved !== true) {
+                throw new Error('SOURCE_TEXT_CHANGED');
+              }
+              if (!report || report.notes !== 3 || report.voicedFrames <= 0) {
+                throw new Error('PACKAGED_SWAR_SCORE_NOT_APPLIED: ' + JSON.stringify(report));
+              }
+              if (!(output.wav instanceof ArrayBuffer) || output.wav.byteLength <= 44) {
+                throw new Error('SWAR_PROCESSED_WAV_MISSING');
+              }
+              const result = {
+                originalText: output.originalText,
+                sourceTextPreserved: output.sourceTextPreserved,
+                engineVersion: output.engineVersion,
+                outputBytes: output.wav.byteLength,
+                notes: report.notes,
+                voicedFrames: report.voicedFrames,
+                tempoBpm: report.tempoBpm,
+                tonicHz: report.tonicHz,
+                targetDurationSeconds: report.targetDurationSeconds
+              };
+              engine.close();
+              native.close();
+              return result;
+            })()
+        """.trimIndent())
+        assertEquals("ॐ नमः शिवाय", result.getString("originalText"))
+        assertTrue(result.getBoolean("sourceTextPreserved"))
+        assertEquals(3, result.getInt("notes"))
+        assertTrue(result.getInt("voicedFrames") > 0)
+        assertTrue(result.getInt("outputBytes") > 44)
+        assertEquals(90, result.getInt("tempoBpm"))
+        assertEquals(196, result.getInt("tonicHz"))
+        android.util.Log.i(
+            "SwarSadhikaRuntime",
+            "PACKAGED_SWAR_SCORE=PASS; SOURCE_TEXT_IMMUTABLE=PASS; notes=" +
+                result.getInt("notes") + "; voicedFrames=" + result.getInt("voicedFrames") +
+                "; gender=unknown"
+        )
+    }
+
+    @Test
     fun processedWavLoadsAndStartsInAndroidWebViewAudioPlayer() {
         val voice = installedOfflineEnglishVoice()
         val voiceLiteral = JSONObject.quote(voice)
