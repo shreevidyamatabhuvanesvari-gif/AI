@@ -170,7 +170,7 @@ class NativeBridgeInstrumentedTest {
                 fetchAborted: fetchAborted,
                 fetchResult: fetchResult
               });
-            })(${orgLiteral}).then(function(value) {
+            })(${JSONObject.quote(action)}).then(function(value) {
               window.__swarPcmAbortTest = { state: 'done', value: value };
             }).catch(function(error) {
               window.__swarPcmAbortTest = {
@@ -179,7 +179,7 @@ class NativeBridgeInstrumentedTest {
               };
             });
             'STARTED'
-        """.trimIndent().replace("}) action)", "}) " + org.json.JSONObject.quote(action) + ")")
+        """.trimIndent()
         assertEquals("STARTED", evaluateJavaScriptString(script))
         val encoded = awaitJavaScriptString(
             "window.__swarPcmAbortTest && window.__swarPcmAbortTest.state !== 'pending' " +
