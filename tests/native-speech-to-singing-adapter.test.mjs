@@ -320,3 +320,34 @@ test('adapter refuses to mount when only network-dependent synthesis is availabl
     /offline TTS\/PCM capabilities are not ready/
   );
 });
+
+
+test('caller-supplied Swar Score is preserved and passed unchanged to DSP', async () => {
+  const customScore = Object.freeze({
+    tempoBpm: 90,
+    tonicHz: 220,
+    transitionSeconds: 0.06,
+    notes: Object.freeze([
+      Object.freeze({ swara: 'sa', beats: 1 }),
+      Object.freeze({ swara: 're', beats: 1 }),
+      Object.freeze({ swara: 'pa', beats: 1 })
+    ])
+  });
+  const env = createEnvironment();
+  const api = await mountNativeSpeechToSingingAdapter({
+    ...env.apiOptions,
+    dspOptions: { swarScore: customScore }
+  });
+  const voiceSelect = env.elements.get('voice-select');
+  voiceSelect.value = 'Offline Hindi';
+  voiceSelect.dispatch('change');
+
+  await waitFor(() => env.audioContexts[0]?.sources.length === 1, 'custom-score voice audition');
+  assert.strictEqual(env.dspCalls[0].options.swarScore, customScore,
+    'A caller-provided Swar Score must not be replaced by the default score.');
+  assert.equal(env.dspCalls[0].options.swarScore.tempoBpm, 90);
+  assert.equal(env.dspCalls[0].options.swarScore.tonicHz, 220);
+  env.audioContexts[0].sources[0].onended();
+  await api.whenIdle();
+  await api.close();
+});
