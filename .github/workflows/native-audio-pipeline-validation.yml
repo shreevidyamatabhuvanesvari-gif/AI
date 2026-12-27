@@ -14,6 +14,8 @@ on:
     paths:
       - "assets/js/native/pcm-speech-to-singing-engine.js"
       - "tests/native-audio-pipeline.test.mjs"
+      - "android/app/src/main/assets/assets/js/native/native-speech-to-singing-adapter.js"
+      - "tests/native-speech-to-singing-adapter.test.mjs"
       - ".github/workflows/native-audio-pipeline-validation.yml"
   workflow_dispatch:
 
