@@ -321,6 +321,7 @@ export function mountNativeAudioBridge({
   if (!fetchFunction) throw fail("FETCH_UNAVAILABLE", "स्थानीय PCM Fetch के लिए Fetch API उपलब्ध नहीं है।");
 
   const pending = new Map();
+  const activePcmFetches = new Set();
   let closed = false;
   let activeSynthesisId = null;
 
@@ -457,11 +458,17 @@ export function mountNativeAudioBridge({
     const AbortControllerCtor = win.AbortController || (typeof AbortController === "function" ? AbortController : null);
     if (!AbortControllerCtor) throw fail("ABORT_CONTROLLER_UNAVAILABLE", "Bounded PCM Fetch के लिए AbortController उपलब्ध नहीं है।");
     const controller = new AbortControllerCtor();
-    const timer = win.setTimeout(() => controller.abort(), timeoutMs);
+    let timedOut = false;
+    const timer = win.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+    activePcmFetches.add(controller);
     let response;
     let arrayBuffer;
     let contentType;
     try {
+      if (closed) throw fail("BRIDGE_CLOSED", "Native Audio Bridge बंद होने के कारण PCM Fetch रद्द हुआ।");
       response = await fetchFunction(url, {
         method: "GET",
         cache: "no-store",
@@ -488,13 +495,16 @@ export function mountNativeAudioBridge({
       }
       arrayBuffer = await readResponseBounded(response, maxBytes);
     } catch (error) {
+      if (closed) throw fail("BRIDGE_CLOSED", "Native Audio Bridge बंद होने के कारण PCM Fetch रद्द हुआ।", { cause: String(error) });
       if (error instanceof NativeAudioBridgeError) throw error;
-      throw fail(controller.signal.aborted ? "PCM_FETCH_TIMEOUT" : "PCM_FETCH_FAILED",
-        controller.signal.aborted ? "स्थानीय PCM Fetch समय-सीमा के भीतर पूरा नहीं हुआ।" : "स्थानीय PCM Resource प्राप्त नहीं हुआ।",
+      throw fail(timedOut ? "PCM_FETCH_TIMEOUT" : "PCM_FETCH_FAILED",
+        timedOut ? "स्थानीय PCM Fetch समय-सीमा के भीतर पूरा नहीं हुआ।" : "स्थानीय PCM Resource प्राप्त नहीं हुआ।",
         { cause: String(error) });
     } finally {
+      activePcmFetches.delete(controller);
       win.clearTimeout(timer);
     }
+    if (closed) throw fail("BRIDGE_CLOSED", "Native Audio Bridge बंद होने के कारण PCM परिणाम अस्वीकार हुआ।");
     const metadata = parsePcmWav(arrayBuffer);
     if (source && typeof source === "object") {
       if ((source.channels !== undefined && source.channels !== metadata.channels) ||
@@ -521,6 +531,10 @@ export function mountNativeAudioBridge({
     if (activeSynthesisId !== null) sendCancellationWithoutWaiting();
     closed = true;
     nativeHost.removeEventListener("message", onNativeMessage);
+    for (const fetchController of activePcmFetches) {
+      try { fetchController.abort(); } catch (_) {}
+    }
+    activePcmFetches.clear();
     for (const [requestId, entry] of pending) {
       pending.delete(requestId);
       win.clearTimeout(entry.timer);
@@ -571,12 +585,19 @@ export function mountNativeAudioBridge({
       return module.mountNativeSpeechToSingingAdapter({ window: win, document, nativeBridge: controller });
     })
     .then(api => {
+      if (closed) {
+        if (api && typeof api.close === "function") {
+          try { Promise.resolve(api.close()).catch(() => {}); } catch (_) {}
+        }
+        return null;
+      }
       adapterApi = api;
       win.SwarSadhikaSpeechToSinging = api;
       win.SwarSadhikaNativeAudioBridgeState = "singing-ready";
       return api;
     })
     .catch(error => {
+      if (closed) return null;
       win.SwarSadhikaNativeAudioBridgeState = "bridge-ready-adapter-unavailable";
       if (win.console && typeof win.console.warn === "function") {
         win.console.warn("[Swar-Sadhika] Speech-to-Singing Adapter mount विफल।", error);
