@@ -11,7 +11,14 @@
  * or claim a natural female voice. Android-device audition remains mandatory.
  */
 
-const ENGINE_VERSION = "1.2.0";
+const ENGINE_VERSION = "1.3.0";
+
+// Hindustani swara intervals relative to the selected tonic (12-TET working map).
+const SWARA_INTERVALS = Object.freeze({
+  "sa": 0, "re-komal": 1, "re": 2, "ga-komal": 3, "ga": 4,
+  "ma": 5, "ma-tivra": 6, "pa": 7, "dha-komal": 8, "dha": 9,
+  "ni-komal": 10, "ni": 11
+});
 const MAX_PCM_BYTES = 32 * 1024 * 1024;
 const MAX_DURATION_SECONDS = 180;
 const MAX_PROCESSING_SAMPLES = 8 * 1024 * 1024;
@@ -472,6 +479,183 @@ function contourAt(points, timeSeconds) {
   return a.semitones + (b.semitones - a.semitones) * fraction;
 }
 
+
+/**
+ * Validate an immutable swara/rhythm score and compile note events against a
+ * tempo and tonic. This analyzes control data only; it never rewrites source text.
+ */
+function validateSwarScore(score, sourceDurationSeconds) {
+  if (score == null) return null;
+  if (!score || typeof score !== "object" || Array.isArray(score)) {
+    fail("SWAR_SCORE_INVALID", "Swar Score का स्वरूप Object होना चाहिए।");
+  }
+  const tempoBpm = finite(score.tempoBpm ?? 72, "tempoBpm", 40, 180);
+  const tonicHz = finite(score.tonicHz ?? 220, "tonicHz", 80, 440);
+  const transitionSeconds = finite(score.transitionSeconds ?? 0.06, "transitionSeconds", 0, 0.25);
+  if (!Array.isArray(score.notes) || score.notes.length < 2 || score.notes.length > 512) {
+    fail("SWAR_SCORE_NOTES_INVALID", "Swar Score में 2 से 512 स्वर-अवधि रिकॉर्ड आवश्यक हैं।");
+  }
+
+  let cursorBeat = 0;
+  const notes = score.notes.map((note, index) => {
+    if (!note || typeof note !== "object" || Array.isArray(note)) {
+      fail("SWAR_NOTE_INVALID", `Swar Score का ${index + 1}वाँ स्वर अमान्य है।`);
+    }
+    const swara = typeof note.swara === "string" ? note.swara.trim().toLowerCase() : "";
+    if (!Object.prototype.hasOwnProperty.call(SWARA_INTERVALS, swara)) {
+      fail("SWARA_UNSUPPORTED", `Swar Score में ${index + 1}वाँ स्वर मान्य नहीं है।`, {
+        allowed: Object.keys(SWARA_INTERVALS)
+      });
+    }
+    const octave = note.octave === undefined ? 0 : note.octave;
+    if (!Number.isInteger(octave) || octave < -1 || octave > 1) {
+      fail("SWAR_OCTAVE_INVALID", "Swar octave केवल -1, 0 या 1 हो सकता है।");
+    }
+    const beats = finite(note.beats, "note.beats", 0.25, 8);
+    const frequencyHz = tonicHz * Math.pow(2, (SWARA_INTERVALS[swara] + octave * 12) / 12);
+    if (!Number.isFinite(frequencyHz) || frequencyHz < 65 || frequencyHz > 900) {
+      fail("SWARA_FREQUENCY_OUT_OF_RANGE", "Swar Score का लक्ष्य स्वर 65–900 Hz की सुरक्षित सीमा से बाहर है。");
+    }
+    const startBeat = cursorBeat;
+    cursorBeat += beats;
+    return Object.freeze({
+      swara, octave, beats, startBeat, endBeat: cursorBeat, frequencyHz
+    });
+  });
+
+  const beatSeconds = 60 / tempoBpm;
+  const totalDurationSeconds = cursorBeat * beatSeconds;
+  if (!Number.isFinite(totalDurationSeconds) || totalDurationSeconds <= 0 ||
+      totalDurationSeconds > MAX_DURATION_SECONDS) {
+    fail("SWAR_SCORE_DURATION_INVALID", "Swar Score की कुल अवधि 180 सेकंड से अधिक या अमान्य है।");
+  }
+  const durationScale = totalDurationSeconds / sourceDurationSeconds;
+  if (durationScale < 0.5 || durationScale > 2.5) {
+    fail("SWAR_SCORE_TEMPO_MISMATCH", "चुनी हुई लय मूल TTS अवधि से बहुत अलग है; Tempo/Beats समायोजित करें।", {
+      sourceDurationSeconds,
+      totalDurationSeconds,
+      requiredDurationScale: durationScale,
+      allowedDurationScale: [0.5, 2.5]
+    });
+  }
+
+  const compiledNotes = notes.map(note => Object.freeze({
+    ...note,
+    startSeconds: note.startBeat * beatSeconds,
+    endSeconds: note.endBeat * beatSeconds
+  }));
+  return Object.freeze({
+    tempoBpm, tonicHz, transitionSeconds,
+    totalBeats: cursorBeat,
+    totalDurationSeconds,
+    durationScale,
+    notes: Object.freeze(compiledNotes)
+  });
+}
+
+function swarTargetAt(score, timeSeconds) {
+  const notes = score.notes;
+  if (timeSeconds <= notes[0].startSeconds) return notes[0].frequencyHz;
+  const last = notes[notes.length - 1];
+  if (timeSeconds >= last.endSeconds) return last.frequencyHz;
+
+  let index = 0;
+  while (index < notes.length - 1 && timeSeconds >= notes[index].endSeconds) index++;
+  const current = notes[index];
+  if (index === 0 || score.transitionSeconds <= 0) return current.frequencyHz;
+
+  const previous = notes[index - 1];
+  const halfTransition = Math.min(
+    score.transitionSeconds / 2,
+    previous.beats * 60 / score.tempoBpm / 2,
+    current.beats * 60 / score.tempoBpm / 2
+  );
+  const transitionStart = current.startSeconds - halfTransition;
+  const transitionEnd = current.startSeconds + halfTransition;
+  if (timeSeconds < transitionStart) return previous.frequencyHz;
+  if (timeSeconds > transitionEnd) return current.frequencyHz;
+  const raw = (timeSeconds - transitionStart) / Math.max(EPSILON, transitionEnd - transitionStart);
+  const eased = raw * raw * (3 - 2 * raw);
+  // Interpolate logarithmically so the transition follows musical pitch intervals.
+  return Math.exp(Math.log(previous.frequencyHz) +
+    (Math.log(current.frequencyHz) - Math.log(previous.frequencyHz)) * eased);
+}
+
+/**
+ * Map voiced PCM frames to absolute swara targets. Unvoiced/silent frames are
+ * left as captured so consonant energy is not intentionally synthesized as tone.
+ * This remains a frame-based DSP stage, not a phoneme-aligned neural singer.
+ */
+async function applySwarScore(input, sampleRate, score, signal, win, onProgress) {
+  if (input.length < FFT_SIZE) {
+    fail("SWAR_SCORE_INPUT_TOO_SHORT", "Swar Score लागू करने के लिए PCM अवधि पर्याप्त नहीं है।");
+  }
+  const frameSize = Math.min(2048, Math.max(FFT_SIZE, 2 ** Math.floor(Math.log2(Math.min(input.length, 2048)))));
+  const hop = Math.max(128, Math.floor(frameSize / 4));
+  const window = makeHann(frameSize);
+  const output = new Float32Array(input.length);
+  const weights = new Float32Array(input.length);
+  const frame = new Float32Array(frameSize);
+  let frameCount = 0;
+  let voicedFrames = 0;
+  let maximumAbsoluteShift = 0;
+
+  for (let start = 0; start < input.length; start += hop) {
+    checkAbort(signal);
+    frame.fill(0);
+    const available = Math.min(frameSize, input.length - start);
+    for (let i = 0; i < available; i++) frame[i] = input[start + i];
+    const centerTime = (start + available / 2) / sampleRate;
+    const sourceHz = available >= FFT_SIZE
+      ? estimateVoicedFrequency(frame.subarray(0, available), sampleRate)
+      : 0;
+    let processed = frame;
+
+    if (sourceHz > 0) {
+      const targetHz = swarTargetAt(score, centerTime);
+      const semitones = 12 * Math.log2(targetHz / sourceHz);
+      if (!Number.isFinite(semitones) || semitones < -12 || semitones > 12) {
+        fail("SWAR_PITCH_RANGE_EXCEEDED", "मूल Voice और निर्धारित Swar के बीच Pitch अंतर 12 semitones से अधिक है।", {
+          sourceHz, targetHz, semitones, timeSeconds: centerTime
+        });
+      }
+      if (Math.abs(semitones) > 0.04) {
+        processed = await pitchShiftPreservingDuration(
+          frame.subarray(0, available), semitones, signal, win, null, sampleRate
+        );
+      }
+      voicedFrames++;
+      maximumAbsoluteShift = Math.max(maximumAbsoluteShift, Math.abs(semitones));
+    }
+
+    for (let i = 0; i < available; i++) {
+      const weight = window[i];
+      output[start + i] += processed[i] * weight;
+      weights[start + i] += weight * weight;
+    }
+    if ((++frameCount & 3) === 0) {
+      if (onProgress) onProgress(0.8 + 0.15 * Math.min(1, start / input.length));
+      await yieldToHost(win);
+    }
+  }
+
+  if (voicedFrames === 0) {
+    fail("SWAR_SCORE_NO_VOICED_PCM", "मूल PCM में विश्वसनीय voiced frames नहीं मिले; Swar Score लागू नहीं किया गया।");
+  }
+
+  const result = new Float32Array(input.length);
+  for (let i = 0; i < input.length; i++) {
+    result[i] = weights[i] > EPSILON ? output[i] / weights[i] : input[i];
+    if (!Number.isFinite(result[i])) fail("DSP_NON_FINITE", "Swar Score Output में NaN/Infinity मिला।");
+  }
+  return Object.freeze({
+    samples: result,
+    voicedFrames,
+    maximumAbsoluteShift,
+    targetDurationSeconds: score.totalDurationSeconds
+  });
+}
+
 /**
  * Time-varying contour pitch processing. Each Hann-windowed voiced frame is
  * shifted with duration restoration; unvoiced/silent frames remain unchanged.
@@ -576,12 +760,21 @@ async function applySpectralEnvelopeCompensation(input, amount, signal, win) {
 }
 
 function validateOptions(options, duration) {
-  const durationScale = finite(options.durationScale ?? 1, "durationScale", 0.5, 2.5);
+  const swarScore = validateSwarScore(options.swarScore, duration);
+  if (swarScore && options.pitchContour != null) {
+    fail("SWAR_SCORE_CONTOUR_CONFLICT", "Swar Score और legacy Pitch Contour एक साथ प्रयोग नहीं किए जा सकते।");
+  }
+  // A supplied score owns the final duration: note beats and tempo determine rhythm.
+  const durationScale = swarScore
+    ? swarScore.durationScale
+    : finite(options.durationScale ?? 1, "durationScale", 0.5, 2.5);
   const pitchSemitones = finite(options.pitchSemitones ?? 0, "pitchSemitones", -12, 12);
   const formantAmount = finite(options.formantAmount ?? 0, "formantAmount", -1, 1);
   const outputCeiling = finite(options.outputCeiling ?? 0.96, "outputCeiling", 0.1, 0.999);
-  const pitchContour = validateContour(options.pitchContour, duration * durationScale);
-  return Object.freeze({ durationScale, pitchSemitones, formantAmount, outputCeiling, pitchContour });
+  const pitchContour = swarScore ? null : validateContour(options.pitchContour, duration * durationScale);
+  return Object.freeze({
+    durationScale, pitchSemitones, formantAmount, outputCeiling, pitchContour, swarScore
+  });
 }
 
 function applyCeiling(samples, ceiling) {
@@ -619,7 +812,24 @@ export async function processPcm(samples, sampleRate, options = {}, signal, win 
   }
   checkAbort(signal);
   // Contour timestamps refer to the final output timeline.
-  result = await applyPitchContour(result, sampleRate, config.pitchContour, 0, signal, win, options.onProgress);
+  let swarReport = null;
+  if (config.swarScore) {
+    const mapped = await applySwarScore(
+      result, sampleRate, config.swarScore, signal, win, options.onProgress
+    );
+    result = mapped.samples;
+    swarReport = Object.freeze({
+      tempoBpm: config.swarScore.tempoBpm,
+      tonicHz: config.swarScore.tonicHz,
+      totalBeats: config.swarScore.totalBeats,
+      notes: config.swarScore.notes.length,
+      voicedFrames: mapped.voicedFrames,
+      maximumAbsoluteShiftSemitones: mapped.maximumAbsoluteShift,
+      targetDurationSeconds: mapped.targetDurationSeconds
+    });
+  } else {
+    result = await applyPitchContour(result, sampleRate, config.pitchContour, 0, signal, win, options.onProgress);
+  }
   if (result.length / sampleRate > MAX_DURATION_SECONDS || result.length > MAX_PROCESSING_SAMPLES) {
     fail("OUTPUT_DURATION_LIMIT", "Processing के बाद Output अधिकतम अवधि/आकार से बड़ा है।");
   }
@@ -642,6 +852,7 @@ export async function processPcm(samples, sampleRate, options = {}, signal, win 
       pitchContourPoints: config.pitchContour?.length ?? 0,
       durationScale: config.durationScale,
       formantAmount: config.formantAmount,
+      swarScore: swarReport,
       formantMethod: config.formantAmount === 0 ? "disabled" : "bounded spectral-envelope compensation approximation"
     })
   });
