@@ -322,6 +322,7 @@ export function mountNativeAudioBridge({
 
   const pending = new Map();
   const activePcmFetches = new Set();
+  const callerCancelledPcmFetches = new WeakSet();
   let closed = false;
   let activeSynthesisId = null;
 
@@ -444,6 +445,11 @@ export function mountNativeAudioBridge({
 
   async function cancel() {
     if (closed) throw fail("BRIDGE_CLOSED", "Native Audio Bridge बंद हो चुका है।");
+    // Stop cancels Android TTS and PCM fetch/body reads for the active operation.
+    for (const fetchController of activePcmFetches) {
+      callerCancelledPcmFetches.add(fetchController);
+      try { fetchController.abort(); } catch (_) {}
+    }
     return sendRequest("tts.cancel");
   }
 
@@ -496,6 +502,9 @@ export function mountNativeAudioBridge({
       arrayBuffer = await readResponseBounded(response, maxBytes);
     } catch (error) {
       if (closed) throw fail("BRIDGE_CLOSED", "Native Audio Bridge बंद होने के कारण PCM Fetch रद्द हुआ।", { cause: String(error) });
+      if (callerCancelledPcmFetches.has(controller)) {
+        throw fail("PCM_FETCH_ABORTED", "Stop के कारण सक्रिय PCM Fetch रद्द हुआ।", { cause: String(error) });
+      }
       if (error instanceof NativeAudioBridgeError) throw error;
       throw fail(timedOut ? "PCM_FETCH_TIMEOUT" : "PCM_FETCH_FAILED",
         timedOut ? "स्थानीय PCM Fetch समय-सीमा के भीतर पूरा नहीं हुआ।" : "स्थानीय PCM Resource प्राप्त नहीं हुआ।",
