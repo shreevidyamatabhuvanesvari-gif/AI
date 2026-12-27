@@ -89,11 +89,11 @@ class NativeBridgeInstrumentedTest {
         Thread.sleep(1500)
     }
 
-    @Test
-    fun packagedNativeAudioBridgeStopAbortsActivePcmFetch() {
+    private fun runPackagedPcmFetchCancellationScenario(action: String): JSONObject {
         val script = """
-            (async function() {
+            (async function(action) {
               const module = await import('./assets/js/native/native-audio-bridge.js');
+              const originalHost = window.SwarSadhikaAndroid;
               let messageListener = null;
               const nativeHost = {
                 addEventListener: function(type, listener) {
@@ -145,26 +145,32 @@ class NativeBridgeInstrumentedTest {
               });
               const pcmUrl = location.origin +
                 '/native-pcm/123e4567-e89b-42d3-a456-426614174000.wav';
-              const fetchTask = bridge.fetchPcm(pcmUrl, { timeoutMs: 10000 })
-                .then(function() {
-                  return { resolved: true, code: null };
-                })
-                .catch(function(error) {
-                  return { resolved: false, code: error && error.code, name: error && error.name };
-                });
+              const fetchTask = bridge.fetchPcm(pcmUrl, {
+                timeoutMs: action === 'timeout' ? 50 : 10000
+              }).then(function() {
+                return { resolved: true, code: null };
+              }).catch(function(error) {
+                return { resolved: false, code: error && error.code, name: error && error.name };
+              });
               for (let attempt = 0; attempt < 50 && !fetchStarted; attempt++) {
                 await new Promise(resolve => setTimeout(resolve, 10));
               }
               if (!fetchStarted) throw new Error('PCM_FETCH_DID_NOT_START');
-              await bridge.cancel();
+              if (action === 'cancel') {
+                await bridge.cancel();
+              } else if (action === 'close') {
+                bridge.close();
+              }
               const fetchResult = await fetchTask;
-              bridge.close();
+              if (action !== 'close') bridge.close();
+              if (originalHost) window.SwarSadhikaAndroid = originalHost;
               return JSON.stringify({
+                action: action,
                 fetchStarted: fetchStarted,
                 fetchAborted: fetchAborted,
                 fetchResult: fetchResult
               });
-            })().then(function(value) {
+            })(action).then(function(value) {
               window.__swarPcmAbortTest = { state: 'done', value: value };
             }).catch(function(error) {
               window.__swarPcmAbortTest = {
@@ -173,25 +179,49 @@ class NativeBridgeInstrumentedTest {
               };
             });
             'STARTED'
-        """.trimIndent()
+        """.trimIndent().replace("}) action)", "}) " + org.json.JSONObject.quote(action) + ")")
         assertEquals("STARTED", evaluateJavaScriptString(script))
         val encoded = awaitJavaScriptString(
             "window.__swarPcmAbortTest && window.__swarPcmAbortTest.state !== 'pending' " +
                 "? JSON.stringify(window.__swarPcmAbortTest) : ''",
             30000
         )
-        val result = JSONObject(encoded)
-        assertEquals("done", result.getString("state"))
-        val value = JSONObject(result.getString("value"))
-        assertTrue("The actual packaged bridge must start the PCM fetch.", value.getBoolean("fetchStarted"))
-        assertTrue("Stop must abort the active fetch signal.", value.getBoolean("fetchAborted"))
-        val fetchResult = value.getJSONObject("fetchResult")
+        val outer = JSONObject(encoded)
+        assertEquals("done", outer.getString("state"))
+        return JSONObject(outer.getString("value"))
+    }
+
+    @Test
+    fun packagedNativeAudioBridgeStopAbortsActivePcmFetch() {
+        val result = runPackagedPcmFetchCancellationScenario("cancel")
+        assertTrue("The actual packaged bridge must start the PCM fetch.", result.getBoolean("fetchStarted"))
+        assertTrue("Stop must abort the active fetch signal.", result.getBoolean("fetchAborted"))
+        val fetchResult = result.getJSONObject("fetchResult")
         assertFalse("Cancelled PCM fetch must not resolve successfully.", fetchResult.getBoolean("resolved"))
         assertEquals("PCM_FETCH_ABORTED", fetchResult.getString("code"))
-        android.util.Log.i(
-            "SwarSadhikaRuntime",
-            "PACKAGED_PCM_FETCH_ABORT=PASS; ERROR=PCM_FETCH_ABORTED"
-        )
+        android.util.Log.i("SwarSadhikaRuntime", "PACKAGED_PCM_FETCH_ABORT=PASS; ERROR=PCM_FETCH_ABORTED")
+    }
+
+    @Test
+    fun packagedNativeAudioBridgeCloseAbortsActivePcmFetch() {
+        val result = runPackagedPcmFetchCancellationScenario("close")
+        assertTrue(result.getBoolean("fetchStarted"))
+        assertTrue("Bridge close must abort the active fetch signal.", result.getBoolean("fetchAborted"))
+        val fetchResult = result.getJSONObject("fetchResult")
+        assertFalse(fetchResult.getBoolean("resolved"))
+        assertEquals("BRIDGE_CLOSED", fetchResult.getString("code"))
+        android.util.Log.i("SwarSadhikaRuntime", "PACKAGED_PCM_FETCH_CLOSE_ABORT=PASS; ERROR=BRIDGE_CLOSED")
+    }
+
+    @Test
+    fun packagedNativeAudioBridgeClassifiesPcmFetchTimeoutSeparately() {
+        val result = runPackagedPcmFetchCancellationScenario("timeout")
+        assertTrue(result.getBoolean("fetchStarted"))
+        assertTrue("Timeout must abort the active fetch signal.", result.getBoolean("fetchAborted"))
+        val fetchResult = result.getJSONObject("fetchResult")
+        assertFalse(fetchResult.getBoolean("resolved"))
+        assertEquals("PCM_FETCH_TIMEOUT", fetchResult.getString("code"))
+        android.util.Log.i("SwarSadhikaRuntime", "PACKAGED_PCM_FETCH_TIMEOUT=PASS; ERROR=PCM_FETCH_TIMEOUT")
     }
 
     @Test
