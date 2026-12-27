@@ -322,6 +322,7 @@ test('adapter refuses to mount when only network-dependent synthesis is availabl
 });
 
 
+// Regression guard: caller-owned score objects must retain identity through adapter setup.
 test('caller-supplied Swar Score is preserved and passed unchanged to DSP', async () => {
   const customScore = Object.freeze({
     tempoBpm: 90,
