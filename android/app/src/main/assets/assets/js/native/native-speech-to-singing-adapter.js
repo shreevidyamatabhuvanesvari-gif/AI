@@ -3,6 +3,9 @@
  * The immutable Sanskrit source is passed as one exact string to Native TTS.
  */
 const LANGUAGE_PATTERN = /^(hi|sa)(?:[-_]|$)/i;
+const VOICE_AUDITION_TEXT = "ॐ नमः शिवाय";
+const DEFAULT_SWAR_TEMPO_BPM = 90;
+const DEFAULT_SWAR_TONIC_HZ = 196;
 
 function requireElement(doc, id) {
   const element = doc.getElementById(id);
@@ -19,7 +22,53 @@ function validateVoice(voice) {
   return Boolean(voice &&
     typeof voice.name === "string" && voice.name.trim() &&
     typeof voice.language === "string" && LANGUAGE_PATTERN.test(voice.language) &&
-    typeof voice.networkRequired === "boolean");
+    voice.networkRequired === false);
+}
+
+function createDefaultSwarScore(sourceDurationSeconds) {
+  if (!Number.isFinite(sourceDurationSeconds) || sourceDurationSeconds <= 0) {
+    throw new Error("मूल PCM की अवधि से Swar Score तैयार नहीं हो सका।");
+  }
+  // The score targets a gently extended rendition while remaining within the DSP duration contract.
+  const targetDurationSeconds = Math.max(sourceDurationSeconds * 1.12, 0.5);
+  const durationScale = targetDurationSeconds / sourceDurationSeconds;
+  if (durationScale < 0.5 || durationScale > 2.5) {
+    throw new Error("मूल PCM की अवधि सुरक्षित Swar Score सीमा के बाहर है।");
+  }
+  const totalBeats = targetDurationSeconds * DEFAULT_SWAR_TEMPO_BPM / 60;
+  const noteCount = Math.max(3, Math.ceil(totalBeats / 8));
+  if (noteCount > 512) throw new Error("मूल PCM के लिए आवश्यक Swar Score बहुत लंबा है।");
+  const beatsPerNote = totalBeats / noteCount;
+  if (!Number.isFinite(beatsPerNote) || beatsPerNote < 0.25 || beatsPerNote > 8) {
+    throw new Error("Swar Score की स्वर-अवधि DSP सीमा से बाहर है।");
+  }
+  const motif = ["sa", "pa", "sa"];
+  return Object.freeze({
+    tempoBpm: DEFAULT_SWAR_TEMPO_BPM,
+    tonicHz: DEFAULT_SWAR_TONIC_HZ,
+    transitionSeconds: 0.08,
+    notes: Object.freeze(Array.from({ length: noteCount }, (_, index) => Object.freeze({
+      swara: motif[index % motif.length],
+      octave: 0,
+      beats: beatsPerNote
+    })))
+  });
+}
+
+function getPcmDurationSeconds(fetched) {
+  const metadata = fetched && fetched.metadata;
+  if (!metadata || !Number.isInteger(metadata.channels) || metadata.channels < 1 ||
+      !Number.isInteger(metadata.sampleRate) || metadata.sampleRate <= 0 ||
+      !Number.isInteger(metadata.bitsPerSample) || metadata.bitsPerSample <= 0 ||
+      !Number.isSafeInteger(metadata.dataBytes) || metadata.dataBytes <= 0) {
+    throw new Error("Native PCM Metadata से अवधि निकालना संभव नहीं है।");
+  }
+  const bytesPerSecond = metadata.sampleRate * metadata.channels * (metadata.bitsPerSample / 8);
+  const durationSeconds = metadata.dataBytes / bytesPerSecond;
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
+    throw new Error("Native PCM की अवधि अमान्य है।");
+  }
+  return durationSeconds;
 }
 
 function createWebAudioPlayback(win) {
@@ -147,8 +196,14 @@ export async function mountNativeSpeechToSingingAdapter({
   if (!doc || !win) throw new TypeError("Browser window/document required.");
   if (!nativeBridge || typeof nativeBridge.createSingingEngine !== "function" ||
       typeof nativeBridge.listVoices !== "function" ||
-      typeof nativeBridge.getCapabilities !== "function") {
+      typeof nativeBridge.getCapabilities !== "function" ||
+      typeof nativeBridge.synthesize !== "function" ||
+      typeof nativeBridge.fetchPcm !== "function" ||
+      typeof nativeBridge.cancel !== "function") {
     throw new Error("Verified Android Native Audio Bridge unavailable.");
+  }
+  if (!dspOptions || typeof dspOptions !== "object" || Array.isArray(dspOptions)) {
+    throw new TypeError("DSP Options Object आवश्यक है।");
   }
 
   const ui = {
@@ -165,6 +220,7 @@ export async function mountNativeSpeechToSingingAdapter({
 
   const capabilities = await nativeBridge.getCapabilities();
   if (!capabilities || capabilities.nativeTtsReady !== true ||
+      capabilities.offlineSynthesis !== true ||
       capabilities.pcmFileOutput !== true) {
     throw new Error("Android offline TTS/PCM capabilities are not ready.");
   }
@@ -178,6 +234,8 @@ export async function mountNativeSpeechToSingingAdapter({
   let selectedVoiceName = "";
   let lastResult = null;
   let activeTask = null;
+  let activeOperationController = null;
+  let auditioning = false;
   const listeners = [];
 
   function selectedVoice(voices) {
@@ -186,6 +244,7 @@ export async function mountNativeSpeechToSingingAdapter({
   let voices = [];
   function updateButtons() {
     ui.speak.disabled = closed || active || !selectedVoice(voices);
+    ui.voice.disabled = closed || active;
     ui.pause.disabled = closed || !active || paused;
     ui.resume.disabled = closed || !active || !paused;
     ui.stop.disabled = closed || !active;
@@ -212,8 +271,8 @@ export async function mountNativeSpeechToSingingAdapter({
     const placeholder = doc.createElement("option");
     placeholder.value = "";
     placeholder.textContent = voices.length
-      ? "पहले सुनी-परखी Hindi/Sanskrit Voice चुनें"
-      : "Hindi/Sanskrit Local या Network Voice उपलब्ध नहीं";
+      ? "स्थानीय Hindi/Sanskrit Voice चुनें — नमूना स्वतः बजेगा"
+      : "Hindi/Sanskrit Offline Voice उपलब्ध नहीं";
     ui.voice.appendChild(placeholder);
     for (const voice of voices) {
       const option = doc.createElement("option");
@@ -228,9 +287,9 @@ export async function mountNativeSpeechToSingingAdapter({
     ui.voice.value = selectedVoiceName;
     updateButtons();
     if (!voices.length) {
-      setStatus(ui.status, "Android TTS में Hindi/Sanskrit Local या Network Voice उपलब्ध नहीं मिली। TTS Engine में संबंधित Voice Data उपलब्ध/सक्रिय करें।", true);
+      setStatus(ui.status, "Android TTS में Hindi/Sanskrit Offline Voice उपलब्ध नहीं मिली। संबंधित Voice Data को डिवाइस पर डाउनलोड करके सक्रिय करें।", true);
     } else if (!selectedVoiceName) {
-      setStatus(ui.status, "Hindi/Sanskrit Voices मिलीं। Local या Network Voice का नमूना स्वयं सुनकर चुनें; Android लिंग की पुष्टि नहीं करता।");
+      setStatus(ui.status, "स्थानीय Hindi/Sanskrit Voices मिलीं। Voice चुनते ही ॐ नमः शिवाय का नमूना बजेगा; स्त्री-स्वर का निर्णय सुनकर करें।");
     }
     return voices.slice();
   }
@@ -243,21 +302,29 @@ export async function mountNativeSpeechToSingingAdapter({
     if (token !== generation || closed) return;
     active = false;
     paused = false;
+    auditioning = false;
     dispatchState();
     updateButtons();
-    setStatus(ui.status, "गायन त्रुटि: " + (error && error.message || error), true);
+    const message = "गायन त्रुटि: " + (error && error.message || error);
+    setStatus(ui.status, message, true);
     doc.dispatchEvent(new win.CustomEvent("ai-index-tts-finished", {
-      detail: { message: "गायन त्रुटि: " + (error && error.message || error) }
+      detail: { message }
     }));
   }
   async function stopInternal() {
+    const wasActive = active;
     generation += 1;
     active = false;
     paused = false;
+    auditioning = false;
+    if (activeOperationController) {
+      try { activeOperationController.abort(); } catch (_) {}
+    }
     try { await singing.cancel(); } catch (_) {}
     try { playback.stop(); } catch (_) {}
     dispatchState();
     updateButtons();
+    return wasActive;
   }
   async function playUntilEnded(token) {
     while (!closed && active && token === generation) {
@@ -270,79 +337,125 @@ export async function mountNativeSpeechToSingingAdapter({
       await wait(100);
     }
   }
-  async function runSourceText(sourceText, token, voice) {
-    if (closed || !active || token !== generation) return;
-    if (ui.line) ui.line.textContent = sourceText;
-    if (ui.counter) ui.counter.textContent = "मूल पाठ · एकसाथ संरक्षित";
-    setStatus(ui.status, voice.networkRequired
-      ? "Android Network TTS से मूल संस्कृत पाठ का PCM तैयार हो रहा है। इंटरनेट आवश्यक है।"
-      : "Android Local TTS से मूल संस्कृत पाठ का PCM तैयार हो रहा है।");
-    const sourceResult = await singing.synthesizeAndSing({
-      // Pass the entire immutable source verbatim; no splitting, trimming or normalization.
-      text: sourceText,
-      voiceName: voice.name
-    }, {
-      synthesisOptions: { networkRequired: voice.networkRequired },
-      durationScale: 1.12,
-      pitchSemitones: 2,
-      formantAmount: 0.04,
-      outputCeiling: 0.96,
-      ...(dspOptions || {})
-    });
-    if (closed || !active || token !== generation) return;
-    if (!sourceResult || sourceResult.sourceTextPreserved !== true || sourceResult.originalText !== sourceText) {
-      throw new Error("मूल संस्कृत पाठ की अक्षरशः सुरक्षा सत्यापित नहीं हुई।");
-    }
-    lastResult = sourceResult;
-    await playback.load(sourceResult);
-    if (closed || !active || token !== generation) return;
-    while (paused && active && token === generation) await wait(120);
-    if (!active || token !== generation || closed) return;
-    await playback.play();
-    await playUntilEnded(token);
+  function isCurrentOperation(token, controller) {
+    return !closed && active && token === generation && !controller.signal.aborted;
   }
-  async function start(event) {
-    if (closed || active) return;
-    const sourceText = ui.input.value;
+
+  async function runSourceText(sourceText, token, voice, isAudition = false) {
+    if (closed || !active || token !== generation) return;
+    const AbortControllerCtor = win.AbortController ||
+      (typeof AbortController === "function" ? AbortController : null);
+    if (typeof AbortControllerCtor !== "function") {
+      throw new Error("इस Android WebView में AbortController उपलब्ध नहीं है।");
+    }
+    const operationController = new AbortControllerCtor();
+    activeOperationController = operationController;
+    const signal = operationController.signal;
+    try {
+      if (ui.line) ui.line.textContent = sourceText;
+      if (ui.counter) ui.counter.textContent = isAudition
+        ? "आवाज़ का नमूना · मूल पाठ अपरिवर्तित"
+        : "मूल पाठ · एकसाथ संरक्षित";
+      setStatus(ui.status, isAudition
+        ? "चुनी हुई स्थानीय Voice का नमूना तैयार हो रहा है…"
+        : "Android Local TTS से मूल संस्कृत पाठ का PCM तैयार हो रहा है।");
+
+      // The exact source string is sent once. No trim, normalization, splitting or rewriting occurs.
+      const synthesis = await nativeBridge.synthesize({
+        text: sourceText,
+        voiceName: voice.name
+      }, {
+        synthesisOptions: { networkRequired: false }
+      });
+      if (!isCurrentOperation(token, operationController)) return;
+      if (!synthesis || synthesis.sourceTextPreserved !== true) {
+        throw new Error("Native TTS ने मूल पाठ की अक्षरशः सुरक्षा की पुष्टि नहीं की।");
+      }
+
+      const fetched = await nativeBridge.fetchPcm(synthesis);
+      if (!isCurrentOperation(token, operationController)) return;
+      const sourceDurationSeconds = getPcmDurationSeconds(fetched);
+      const swarScore = dspOptions.swarScore ??
+        (dspOptions.pitchContour == null
+          ? createDefaultSwarScore(sourceDurationSeconds)
+          : null);
+      const processingOptions = {
+        durationScale: 1.12,
+        pitchSemitones: 0,
+        formantAmount: 0.04,
+        outputCeiling: 0.96,
+        ...dspOptions,
+        ...(swarScore ? { swarScore } : {}),
+        signal
+      };
+      const processed = await singing.processFetchedPcm(fetched, processingOptions);
+      if (!isCurrentOperation(token, operationController)) return;
+      if (!processed || !(processed.wav instanceof ArrayBuffer)) {
+        throw new Error("Speech-to-Singing DSP ने मान्य WAV आउटपुट नहीं दिया।");
+      }
+      const sourceResult = Object.freeze({
+        ...processed,
+        originalText: sourceText,
+        sourceTextPreserved: true,
+        sourceMetadata: fetched.metadata || null,
+        engineVersion: singing.version || null
+      });
+      lastResult = sourceResult;
+      await playback.load(sourceResult);
+      if (!isCurrentOperation(token, operationController)) return;
+      while (paused && active && token === generation && !signal.aborted) await wait(120);
+      if (!isCurrentOperation(token, operationController)) return;
+      await playback.play();
+      await playUntilEnded(token);
+    } finally {
+      if (activeOperationController === operationController) activeOperationController = null;
+    }
+  }
+
+  function startWithText(sourceText, voice, isAudition = false) {
+    if (closed || active) return Promise.resolve(false);
     if (typeof sourceText !== "string" || !sourceText.trim()) {
-      setStatus(ui.status, "पहले मंत्र / श्लोक लिखें।", true);
-      return;
+      setStatus(ui.status, isAudition ? "आवाज़ नमूना खाली है।" : "पहले मंत्र / श्लोक लिखें।", true);
+      return Promise.resolve(false);
     }
     if (sourceText.length > 4000) {
       setStatus(ui.status, "पाठ Android TTS की 4000-character सीमा से बड़ा है।", true);
-      return;
+      return Promise.resolve(false);
     }
-    const voice = currentVoice();
-    if (!voice) {
-      setStatus(ui.status, "पहले स्वयं सुनकर स्थानीय Voice चुनें।", true);
-      return;
+    if (!validateVoice(voice)) {
+      setStatus(ui.status, "केवल स्थानीय Hindi/Sanskrit Voice चुनी जा सकती है।", true);
+      return Promise.resolve(false);
     }
-    // Call resume synchronously during the real tap before the first async operation.
-    let unlockPromise;
-    try { unlockPromise = playback.unlock(); }
-    catch (error) { setStatus(ui.status, error.message, true); return; }
+    // AudioContext.resume() is invoked synchronously within the real user gesture.
+    const unlockPromise = playback.unlock();
     generation += 1;
     const token = generation;
     active = true;
     paused = false;
+    auditioning = isAudition;
     dispatchState();
     updateButtons();
     activeTask = (async () => {
       try {
         await unlockPromise;
-        await runSourceText(sourceText, token, voice);
+        await runSourceText(sourceText, token, voice, isAudition);
         if (!closed && active && token === generation) {
           active = false;
           paused = false;
+          auditioning = false;
           dispatchState();
           updateButtons();
-          setStatus(ui.status, voice.networkRequired
-            ? "Android Network TTS से प्राप्त PCM का Playback पूरा हुआ।"
-            : "Android Local TTS से प्राप्त PCM का Playback पूरा हुआ।");
+          const scoreReport = lastResult && lastResult.processing && lastResult.processing.swarScore;
+          const resultMessage = isAudition
+            ? "Voice नमूना पूरा हुआ। आवाज़ सुनकर तय करें कि यह आपकी अपेक्षित स्त्री-स्वर गुणवत्ता से मेल खाती है या नहीं।"
+            : "स्थानीय TTS और Swar Score Playback पूरा हुआ।";
+          setStatus(ui.status, isAudition
+            ? resultMessage
+            : resultMessage + (scoreReport
+              ? " Swar Score: " + scoreReport.tempoBpm + " BPM, " + scoreReport.notes + " स्वर।"
+              : " Custom Pitch Contour लागू हुआ।"));
           doc.dispatchEvent(new win.CustomEvent("ai-index-tts-finished", {
-            detail: { message: voice.networkRequired
-              ? "Android Network TTS Playback पूरा हुआ।"
-              : "Android Local TTS Playback पूरा हुआ।" }
+            detail: { message: resultMessage }
           }));
         }
       } catch (error) {
@@ -352,6 +465,21 @@ export async function mountNativeSpeechToSingingAdapter({
       }
     })();
     return activeTask;
+  }
+
+  function start() {
+    if (closed || active) return Promise.resolve(false);
+    const sourceText = ui.input.value;
+    if (typeof sourceText !== "string" || !sourceText.trim()) {
+      setStatus(ui.status, "पहले मंत्र / श्लोक लिखें।", true);
+      return Promise.resolve(false);
+    }
+    const voice = currentVoice();
+    if (!voice) {
+      setStatus(ui.status, "पहले स्वयं सुनकर स्थानीय Voice चुनें।", true);
+      return Promise.resolve(false);
+    }
+    return startWithText(sourceText, voice, false);
   }
   async function onSpeak(event) {
     event.preventDefault();
@@ -384,17 +512,23 @@ export async function mountNativeSpeechToSingingAdapter({
   async function onStop(event) {
     event.preventDefault();
     event.stopImmediatePropagation();
+    const wasAuditioning = auditioning;
     await stopInternal();
-    setStatus(ui.status, "गायन समाप्त किया गया।");
+    setStatus(ui.status, wasAuditioning
+      ? "Voice नमूना रोक दिया गया। दूसरी स्थानीय Voice चुनकर फिर सुनें।"
+      : "गायन समाप्त किया गया।");
   }
   function onVoiceChange() {
     selectedVoiceName = String(ui.voice.value || "");
     updateButtons();
     const voice = currentVoice();
-    setStatus(ui.status, voice
-      ? "चुनी हुई " + (voice.networkRequired ? "Network Voice (Internet आवश्यक): " : "Local Voice: ") +
-        voice.name + " · " + voice.language + "। स्त्री-स्वर की पुष्टि स्वयं सुनकर करें।"
-      : "पहले सुनी-परखी Hindi/Sanskrit Local या Network Voice चुनें।");
+    if (!voice) {
+      setStatus(ui.status, "पहले स्थानीय Hindi/Sanskrit Voice चुनें।");
+      return;
+    }
+    setStatus(ui.status, voice.name + " · " + voice.language +
+      " का नमूना स्वतः चल रहा है। Android Voice Metadata लिंग की पुष्टि नहीं करता; अंतिम निर्णय सुनकर करें।");
+    void startWithText(VOICE_AUDITION_TEXT, voice, true);
   }
 
   listen(ui.voice, "change", onVoiceChange);
@@ -411,13 +545,14 @@ export async function mountNativeSpeechToSingingAdapter({
 
   const api = Object.freeze({
     getStatus: () => Object.freeze({
-      active, paused, closed, voiceCount: voices.length,
+      active, paused, closed, auditioning, voiceCount: voices.length,
       selectedVoice: currentVoice() && currentVoice().name || null,
+      voiceGender: "unknown-user-audition-required",
       processed: Boolean(lastResult),
-      mode: currentVoice() && currentVoice().networkRequired
-        ? "android-network-tts-pcm-dsp-webaudio"
-        : "android-local-tts-pcm-dsp-webaudio",
-      networkRequired: Boolean(currentVoice() && currentVoice().networkRequired)
+      swarScoreApplied: Boolean(lastResult && lastResult.processing && lastResult.processing.swarScore),
+      swarScore: lastResult && lastResult.processing && lastResult.processing.swarScore || null,
+      mode: "android-local-tts-pcm-dsp-webaudio",
+      networkRequired: false
     }),
     refreshVoices,
     start: () => start(),
@@ -432,6 +567,10 @@ export async function mountNativeSpeechToSingingAdapter({
       listeners.splice(0).forEach(remove => remove());
       await playback.close();
       singing.close();
+      if (win.SwarSadhikaSpeechToSinging === api) {
+        try { delete win.SwarSadhikaSpeechToSinging; }
+        catch (_) { win.SwarSadhikaSpeechToSinging = null; }
+      }
       updateButtons();
     }
   });
