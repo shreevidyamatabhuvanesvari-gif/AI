@@ -243,6 +243,8 @@ test('offline voice audition, immutable Sanskrit source and default Swar Score r
   assert.equal(voiceSelect.children[1].value, 'Offline Hindi');
   assert.equal(api.getStatus().voiceGender, 'unknown-user-audition-required',
     'Android metadata must not be treated as proof of feminine voice gender.');
+  assert.equal(api.getStatus().networkRequired, false,
+    'The active Adapter must report an offline-only synthesis path.');
 
   voiceSelect.value = 'Offline Hindi';
   voiceSelect.dispatch('change');
