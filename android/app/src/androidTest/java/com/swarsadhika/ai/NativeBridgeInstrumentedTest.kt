@@ -170,7 +170,7 @@ class NativeBridgeInstrumentedTest {
                 fetchAborted: fetchAborted,
                 fetchResult: fetchResult
               });
-            })(action).then(function(value) {
+            })(${orgLiteral}).then(function(value) {
               window.__swarPcmAbortTest = { state: 'done', value: value };
             }).catch(function(error) {
               window.__swarPcmAbortTest = {
