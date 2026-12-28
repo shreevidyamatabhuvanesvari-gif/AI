@@ -1578,8 +1578,20 @@
           $("tts-text").focus();
           return;
         }
-        if (!state.speechVoice) {
-          setStatus($("tts-status"), "कोई सत्यापित स्थानीय आवाज़ उपलब्ध नहीं है। Android की Text-to-Speech Settings में Voice जाँचें।", "warn");
+        const nativeSpeech = window.SwarSadhikaSpeechToSinging;
+        let nativeSpeechStatus = null;
+        try {
+          nativeSpeechStatus = nativeSpeech && typeof nativeSpeech.getStatus === "function"
+            ? nativeSpeech.getStatus()
+            : null;
+        } catch (_) {}
+        const hasSelectedVoice = Boolean(
+          state.speechVoice || (nativeSpeechStatus && nativeSpeechStatus.selectedVoice)
+        );
+        if (!hasSelectedVoice) {
+          setStatus($("tts-status"),
+            "पहले Voice सूची से अपनी सुनी-परखी Hindi/Sanskrit Voice चुनें।", "warn");
+          $("voice-select").focus();
           return;
         }
 
@@ -1629,7 +1641,27 @@
           const playPromise = video.play();
           if (playPromise && typeof playPromise.catch === "function") playPromise.catch(function () {});
         }
-        $("speak-button").click();
+        // Start Native PCM speech-to-singing directly in the original tap gesture so
+        // Android WebView can unlock WebAudio playback without a synthetic click.
+        const nativeController = window.SwarSadhikaSpeechToSinging;
+        if (nativeController && typeof nativeController.start === "function") {
+          try {
+            const task = nativeController.start();
+            if (task && typeof task.catch === "function") {
+              task.catch(function (error) {
+                setStatus($("tts-status"),
+                  "गायन शुरू नहीं हो सका: " + (error && error.message ? error.message : "अज्ञात त्रुटि"),
+                  "error");
+              });
+            }
+          } catch (error) {
+            setStatus($("tts-status"),
+              "गायन शुरू नहीं हो सका: " + (error && error.message ? error.message : "अज्ञात त्रुटि"),
+              "error");
+          }
+        } else {
+          $("speak-button").click();
+        }
       });
       $("tts-text").addEventListener("input", function () {
         if (state.speaking) return;
@@ -1731,20 +1763,34 @@
         state.speechPaused = detail.paused === true;
         updateSpeechButtons();
       });
-      // Load the consolidated local Sanskrit TTS bundle and connect it to the existing Index controls.
-      window.AIAppTtsReady = import("./assets/js/tts/sanskrit-tts-engine.js")
-        .then(function (module) {
-          return module.mountIndexTts({ document: document, window: window });
-        })
-        .then(function (api) {
-          window.AIAppTts = api;
-          return api;
-        })
-        .catch(function (error) {
-          setStatus($("tts-status"), "Sanskrit TTS Engine लोड नहीं हुआ: " +
-            (error && error.message ? error.message : "अज्ञात त्रुटि"), "error");
-          return null;
-        });
+      // Android owns the TTS controls through one Native Speech-to-Singing adapter.
+      // Do not mount the Browser TTS engine in parallel: both engines would race over
+      // the same voice selector and Start/Pause/Resume/Stop controls.
+      // Browser-only builds retain the consolidated local Sanskrit TTS fallback.
+      window.AIAppTtsReady = Promise.resolve().then(async function () {
+        if (window.SwarSadhikaAndroid &&
+            typeof window.SwarSadhikaAndroid.postMessage === "function") {
+          const bridge = await window.SwarSadhikaNativeAudioBridgeReady;
+          if (!bridge) throw new Error("Android Native Audio Bridge उपलब्ध नहीं है।");
+          const adapter = await bridge.adapterReady;
+          if (!adapter || typeof adapter.start !== "function" ||
+              typeof adapter.getStatus !== "function") {
+            throw new Error("Native Speech-to-Singing Adapter तैयार नहीं हुआ।");
+          }
+          window.AIAppTts = adapter;
+          setStatus($("tts-status"),
+            "Android Native Speech-to-Singing तैयार है। पहले Voice चुनकर सुनें और फिर पाठ शुरू करें।");
+          return adapter;
+        }
+        const module = await import("./assets/js/tts/sanskrit-tts-engine.js");
+        const api = await module.mountIndexTts({ document: document, window: window });
+        window.AIAppTts = api;
+        return api;
+      }).catch(function (error) {
+        setStatus($("tts-status"), "TTS Engine तैयार नहीं हुआ: " +
+          (error && error.message ? error.message : "अज्ञात त्रुटि"), "error");
+        return null;
+      });
 
       // Optional Android Native PCM Bridge bootstrap.
       // Browser-only and pre-package builds continue using the existing local TTS path.
@@ -1781,20 +1827,29 @@
           })
           .then(function (controller) {
             const requiredMethods = [
-              "getCapabilities", "listVoices", "synthesize", "cancel", "fetchPcm", "close"
+              "getCapabilities", "listVoices", "synthesize", "cancel",
+              "fetchPcm", "createSingingEngine", "close"
             ];
             if (!controller || requiredMethods.some(function (name) {
               return typeof controller[name] !== "function";
-            })) {
-              throw new Error("Native Audio Bridge ने आवश्यक controller API उपलब्ध नहीं कराई।");
+            }) || !controller.adapterReady ||
+                typeof controller.adapterReady.then !== "function") {
+              throw new Error("Native Audio Bridge/Adapter का आवश्यक controller API उपलब्ध नहीं है।");
             }
 
             window.SwarSadhikaNativeAudioBridge = controller;
-            window.SwarSadhikaNativeAudioBridgeState = "ready";
-            window.dispatchEvent(new window.CustomEvent("swar-sadhika-native-bridge-state", {
-              detail: { available: true }
-            }));
-            return controller;
+            return Promise.resolve(controller.adapterReady).then(function (adapter) {
+              if (!adapter || typeof adapter.start !== "function" ||
+                  typeof adapter.getStatus !== "function") {
+                throw new Error("Native Speech-to-Singing Adapter mount विफल हुआ।");
+              }
+              window.SwarSadhikaSpeechToSinging = adapter;
+              window.SwarSadhikaNativeAudioBridgeState = "singing-ready";
+              window.dispatchEvent(new window.CustomEvent("swar-sadhika-native-bridge-state", {
+                detail: { available: true, singingReady: true }
+              }));
+              return controller;
+            });
           })
           .catch(function (error) {
             window.SwarSadhikaNativeAudioBridge = null;
